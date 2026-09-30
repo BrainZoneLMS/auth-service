@@ -1,0 +1,112 @@
+Project auth_db {
+  database_type: 'PostgreSQL'
+  Note: 'DES-SRV-01 Auth and Identity Service. Database-per-service boundary.'
+}
+
+Table users {
+  user_id uuid [pk, default: `gen_random_uuid()`]
+  email citext [not null, unique]
+  password_hash varchar(255) [not null]
+  status varchar(30) [not null, note: 'PENDING_VERIFICATION, ACTIVE, LOCKED']
+  email_verified_at timestamptz
+  last_login_at timestamptz
+  created_at timestamptz [not null, default: `current_timestamp`]
+  updated_at timestamptz [not null, default: `current_timestamp`]
+
+  Note: 'Canonical identity and account state.'
+}
+
+Table roles {
+  role_id uuid [pk, default: `gen_random_uuid()`]
+  code varchar(40) [not null, unique, note: 'ROLE_STUDENT, ROLE_INSTRUCTOR, ROLE_ADMIN']
+  name varchar(100) [not null]
+  created_at timestamptz [not null, default: `current_timestamp`]
+}
+
+Table user_roles {
+  user_id uuid [pk, ref: > users.user_id]
+  role_id uuid [pk, ref: > roles.role_id]
+  granted_by uuid [note: 'Logical reference to the granting user; no separate FK by design.']
+  granted_at timestamptz [not null, default: `current_timestamp`]
+
+  Note: 'Composite primary key implements the many-to-many user-role relationship.'
+}
+
+Table user_profiles {
+  user_id uuid [pk, ref: - users.user_id]
+  full_name varchar(255)
+  avatar_object_key varchar(255)
+  bio text
+  created_at timestamptz [not null, default: `current_timestamp`]
+  updated_at timestamptz [not null, default: `current_timestamp`]
+}
+
+Table refresh_tokens {
+  refresh_token_id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null, ref: > users.user_id]
+  family_id uuid [not null]
+  token_hash varchar(255) [not null, unique]
+  status varchar(20) [not null, note: 'ACTIVE, ROTATED, REVOKED, EXPIRED']
+  expires_at timestamptz [not null]
+  rotated_at timestamptz
+  revoked_at timestamptz
+  replaced_by_id uuid
+
+  Indexes {
+    user_id
+    family_id
+    (status, expires_at)
+  }
+}
+
+Table password_resets {
+  password_reset_id uuid [pk, default: `gen_random_uuid()`]
+  user_id uuid [not null, ref: > users.user_id]
+  token_hash varchar(255) [not null, unique]
+  status varchar(20) [not null, note: 'ACTIVE, USED, EXPIRED, REVOKED']
+  expires_at timestamptz [not null]
+  used_at timestamptz
+  created_at timestamptz [not null, default: `current_timestamp`]
+
+  Indexes {
+    user_id
+    (status, expires_at)
+  }
+}
+
+Table audit_logs {
+  audit_log_id uuid [pk, default: `gen_random_uuid()`]
+  actor_user_id uuid [note: 'Logical reference to users.user_id; intentionally no physical FK.']
+  target_user_id uuid [note: 'Logical reference to users.user_id; intentionally no physical FK.']
+  action varchar(100) [not null]
+  resource_type varchar(100) [not null]
+  resource_id varchar(100)
+  metadata jsonb
+  ip_address varchar(45)
+  user_agent varchar(500)
+  created_at timestamptz [not null, default: `current_timestamp`]
+
+  Indexes {
+    actor_user_id
+    target_user_id
+    created_at
+  }
+}
+
+Table outbox_events {
+  outbox_event_id uuid [pk, default: `gen_random_uuid()`]
+  aggregate_type varchar(100) [not null]
+  aggregate_id uuid [not null, note: 'Logical aggregate reference; no cross-table or cross-service FK.']
+  event_type varchar(100) [not null]
+  payload jsonb [not null]
+  status varchar(20) [not null, note: 'PENDING, PROCESSING, SENT, FAILED']
+  retry_count int [not null, default: 0]
+  last_error text
+  created_at timestamptz [not null, default: `current_timestamp`]
+  processed_at timestamptz
+
+  Indexes {
+    (status, created_at)
+    event_type
+  }
+}
