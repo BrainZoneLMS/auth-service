@@ -1,0 +1,31 @@
+services:
+  auth-service:
+    build: .
+    container_name: auth-service
+    restart: unless-stopped
+    ports:
+      - "8081:8081"
+    environment:
+      - SERVER_PORT=8081
+      - SPRING_PROFILES_ACTIVE=local
+      - AUTH_DB_HOST=postgres_shared
+      - AUTH_DB_PORT=5432
+      - AUTH_DB_NAME=auth_db
+      - AUTH_DB_USERNAME=auth_user
+      - AUTH_DB_PASSWORD=auth_secure_pass_2026
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=redis_secure_pass_2026
+      - RABBITMQ_HOST=rabbitmq
+      - RABBITMQ_PORT=5672
+      - RABBITMQ_USERNAME=lms_rabbit_admin
+      - RABBITMQ_PASSWORD=lms_rabbit_secure_pass_2026
+    networks:
+      - lms-app-net
+      - lms-data-net
+
+networks:
+  lms-app-net:
+    external: true
+  lms-data-net:
+    external: true
