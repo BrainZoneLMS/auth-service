@@ -1,6 +1,6 @@
 # LMS Auth & Identity Service (`auth-service`)
 
-[![Java](https://img.shields.io/badge/Java-21%20LTS-orange.svg)](https://openjdk.org/)
+[![Java](https://img.shields.io/badge/Java-25%20LTS-orange.svg)](https://openjdk.org/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3.4-brightgreen.svg)](https://spring.io/projects/spring-boot)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-blue.svg)](https://www.postgresql.org/)
 [![Redis](https://img.shields.io/badge/Redis-7-red.svg)](https://redis.io/)
@@ -50,7 +50,7 @@ Dịch vụ **Xác thực và Quản lý Danh tính (Auth & Identity Service)** 
 
 | Phân hệ / Thư viện | Phiên bản | Vai trò & Mục đích |
 | :--- | :--- | :--- |
-| **Java** | `21 LTS` | Nền tảng thực thi với Project Loom Virtual Threads (`spring.threads.virtual.enabled: true`) |
+| **Java** | `25 LTS` (runtime), `21` (build target) | Nền tảng thực thi với Project Loom Virtual Threads (`spring.threads.virtual.enabled: true`) |
 | **Spring Boot** | `3.3.4` | Framework chính (Web, Security, Data JPA, Validation, AMQP, Actuator) |
 | **Spring Security & JJWT** | `0.12.6` | Quản lý filter chain, mã hóa/giải mã token JWT (RS256/HS256) |
 | **PostgreSQL** | `16` | CSDL quan hệ chính (`auth_db`), kiến trúc Database-per-service |
@@ -211,7 +211,7 @@ flowchart TD
 ## 5. Yêu cầu môi trường & Cài đặt
 
 ### Yêu cầu tiên quyết:
-- **Java Development Kit (JDK):** Phiên bản **21 LTS** (ví dụ Eclipse Temurin, Amazon Corretto, hoặc Oracle OpenJDK).
+- **Java Development Kit (JDK):** Phiên bản **21** để build (ví dụ Eclipse Temurin, Amazon Corretto, hoặc Oracle OpenJDK); container chạy ứng dụng trên **Java 25 LTS**.
 - **Apache Maven:** Phiên bản **3.9+**.
 - **Docker & Docker Compose:** Để khởi chạy các dịch vụ phụ thuộc (PostgreSQL, Redis, RabbitMQ, MinIO).
 

@@ -83,7 +83,7 @@ API Gateway xác thực chữ ký Access Token và chuyển tiếp `X-User-Id`, 
 
 ### 1.3. Công nghệ & Ánh xạ Cổng Dịch vụ (Tech Stack & Port Mapping) {#overview-techstack}
 
-* **Runtime:** Java 21, Spring Boot 4.x, Spring Security, Spring Data JPA, Spring Validation.
+* **Runtime:** Java 25 LTS, Spring Boot 4.x, Spring Security, Spring Data JPA, Spring Validation.
 * **Database:** PostgreSQL 16, database `auth_db`, container `postgres_auth:5432`.
 * **Cache/security state:** Redis 7.x, Lettuce, standalone/cluster tùy môi trường.
 * **Message broker:** RabbitMQ 3.13+, virtual host `/lms`, topic exchange `lms.events`.

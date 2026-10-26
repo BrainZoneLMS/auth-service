@@ -21,7 +21,7 @@ Hệ thống được tổ chức thành 6 microservices độc lập xoay quanh
 
 ## 3. Ngăn xếp Công nghệ Chuẩn (Technology Stack Baseline)
 Mọi giải pháp kỹ thuật, đoạn mã nguồn và cấu hình do AI đưa ra phải luôn tuân thủ stack sau:
-- **Ngôn ngữ & Runtime:** **Java 21 LTS** (bản build & runtime chuẩn), tương thích sẵn sàng **Java 25 LTS**.
+- **Ngôn ngữ & Runtime:** **Java 21** build target, **Java 25 LTS** runtime.
 - **Backend Framework:** **Spring Boot 4.x** (Spring Framework 7.x).
 - **Xử lý Đương thời:** Tận dụng **Virtual Threads (Project Loom)** (`spring.threads.virtual.enabled=true`).
 - **Chuẩn Doanh nghiệp:** **Jakarta EE 11** (Servlet 6.1, Jakarta Persistence 3.2 / Hibernate 7.x, Bean Validation 3.1).
