@@ -1,5 +1,6 @@
 package com.lms.auth.entity;
 
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -62,7 +63,6 @@ public class User implements UserDetails {
     @Column(name = "user_id", updatable = false, nullable = false)
     private UUID userId;
 
-    @JdbcTypeCode(SqlTypes.OTHER)
     @Column(name = "email", nullable = false, unique = true, columnDefinition = "citext")
     private String email;
 

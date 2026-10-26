@@ -46,7 +46,7 @@ public class PingController {
      * Endpoint kiểm tra tổng thể dịch vụ và toàn bộ kết nối phụ thuộc.
      * Hỗ trợ /api/v1/ping.
      */
-    @GetMapping({"/api/v1/ping"})
+    @GetMapping({"/ping", "/api/v1/ping"})
     public ResponseEntity<Map<String, Object>> pingAll() {
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("service", appName);

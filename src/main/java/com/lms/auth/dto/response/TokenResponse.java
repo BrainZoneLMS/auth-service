@@ -1,0 +1,49 @@
+package com.lms.auth.dto.response;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Response DTO trả về cặp token xác thực và thông tin tóm tắt người dùng
+ * (Dùng cho login và refresh-token).
+ */
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class TokenResponse {
+
+    private String accessToken;
+
+    @Builder.Default
+    private String tokenType = "Bearer";
+
+    @Builder.Default
+    private long expiresIn = 900; // 15 phút (giây)
+
+    private String refreshToken;
+
+    @Builder.Default
+    private long refreshExpiresIn = 604800; // 7 ngày (giây)
+
+    private UserSummary user;
+
+    /**
+     * DTO thông tin rút gọn của người dùng kèm theo token xác thực.
+     */
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class UserSummary {
+        private UUID userId;
+        private String email;
+        private String fullName;
+        private Set<String> roles;
+    }
+}
