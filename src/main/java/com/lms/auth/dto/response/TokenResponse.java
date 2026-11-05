@@ -5,6 +5,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.util.Date;
 import java.util.Set;
 import java.util.UUID;
 
@@ -27,6 +28,7 @@ public class TokenResponse {
     private long expiresIn = 900; // 15 phút (giây)
 
     private String refreshToken;
+    private Date createdAt;
 
     @Builder.Default
     private long refreshExpiresIn = 604800; // 7 ngày (giây)

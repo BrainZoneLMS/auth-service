@@ -14,6 +14,6 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class MessageResponse {
-
     private String message;
+    private Object data; // Có thể là String, Map, List, hoặc bất kỳ đối tượng nào khác
 }

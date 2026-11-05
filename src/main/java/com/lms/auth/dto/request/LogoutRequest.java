@@ -17,6 +17,7 @@ import lombok.NoArgsConstructor;
 public class LogoutRequest {
 
     private String refreshToken;
+    private String token;
 
     @Builder.Default
     private boolean allSessions = false;

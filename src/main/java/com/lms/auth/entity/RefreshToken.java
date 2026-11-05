@@ -9,19 +9,30 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
+
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Thực thể RefreshToken: Quản lý phiên làm mới mã truy cập, hỗ trợ quay vòng token (RTR) và phát hiện tấn công tái sử dụng (Reuse Detection).
- * Khớp với bảng refresh_tokens trong CSDL PostgreSQL auth_db (Khóa chính: refresh_token_id).
+ * Entity quản lý refresh token.
+ *
+ * Hỗ trợ:
+ * - Token rotation (RTR).
+ * - Phát hiện tái sử dụng refresh token.
+ * - Thu hồi token theo trạng thái.
+ *
+ * Ánh xạ bảng refresh_tokens trong auth_db.
  */
 @Entity
 @Table(name = "refresh_tokens")
@@ -32,10 +43,6 @@ import java.util.UUID;
 @Builder
 public class RefreshToken {
 
-    /**
-     * Trạng thái của refresh token trong chuỗi gia đình (Token Family):
-     * ('ACTIVE', 'ROTATED', 'REVOKED', 'EXPIRED')
-     */
     public enum TokenStatus {
         ACTIVE,
         ROTATED,
@@ -78,6 +85,9 @@ public class RefreshToken {
     @Column(name = "replaced_by_id")
     private UUID replacedById;
 
+    /**
+     * Đảm bảo issuedAt được thiết lập trước khi lưu.
+     */
     @PrePersist
     protected void onCreate() {
         if (this.issuedAt == null) {
@@ -86,33 +96,101 @@ public class RefreshToken {
     }
 
     /**
-     * Alias getter để tương thích nếu gọi .getId()
+     * Alias getter để tương thích với code đang sử dụng getId().
      */
     public UUID getId() {
         return this.refreshTokenId;
     }
 
+    /**
+     * Kiểm tra token còn hiệu lực về trạng thái và thời hạn.
+     */
     public boolean isActive() {
-        return this.status == TokenStatus.ACTIVE && Instant.now().isBefore(this.expiresAt);
+        return this.status == TokenStatus.ACTIVE
+                && this.expiresAt != null
+                && Instant.now().isBefore(this.expiresAt);
     }
 
+    /**
+     * Đánh dấu token hiện tại đã được thay thế.
+     *
+     * @param nextTokenId ID của refresh token mới.
+     */
     public void rotate(UUID nextTokenId) {
+        if (this.status != TokenStatus.ACTIVE) {
+            throw new IllegalStateException(
+                    "Chỉ refresh token ACTIVE mới được rotate."
+            );
+        }
+
+        if (nextTokenId == null) {
+            throw new IllegalArgumentException(
+                    "ID của refresh token thay thế không được null."
+            );
+        }
+
+        if (nextTokenId.equals(this.refreshTokenId)) {
+            throw new IllegalArgumentException(
+                    "Refresh token mới phải có ID khác token cũ."
+            );
+        }
+
         this.status = TokenStatus.ROTATED;
         this.rotatedAt = Instant.now();
         this.replacedById = nextTokenId;
     }
 
+    /**
+     * Thu hồi refresh token.
+     */
     public void revoke() {
+        if (this.status == TokenStatus.REVOKED) {
+            return;
+        }
+
         this.status = TokenStatus.REVOKED;
         this.revokedAt = Instant.now();
     }
 
+    /**
+     * Tạo hash SHA-256 từ refresh token dạng thô.
+     * Chỉ lưu hash trong database, không lưu token thô.
+     */
+    public static String hashToken(String rawToken) {
+        if (rawToken == null || rawToken.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Refresh token không được null hoặc rỗng."
+            );
+        }
+
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(
+                    rawToken.getBytes(StandardCharsets.UTF_8)
+            );
+
+            return HexFormat.of().formatHex(hash);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(
+                    "Không hỗ trợ thuật toán SHA-256.", e
+            );
+        }
+    }
+
     @Override
     public boolean equals(Object o) {
-        if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
+        if (this == o) {
+            return true;
+        }
+
+        if (o == null || getClass() != o.getClass()) {
+            return false;
+        }
+
         RefreshToken that = (RefreshToken) o;
-        return refreshTokenId != null && Objects.equals(refreshTokenId, that.refreshTokenId);
+
+        return this.refreshTokenId != null
+                && Objects.equals(this.refreshTokenId, that.refreshTokenId);
     }
 
     @Override

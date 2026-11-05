@@ -71,4 +71,19 @@ public class AuthExceptionHandler extends GlobalExceptionHandlerBase {
                 .build();
         return ResponseEntity.badRequest().body(problem);
     }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<LmsProblemDetail> handleIllegalArgument(
+            IllegalArgumentException ex, HttpServletRequest request) {
+        LmsProblemDetail problem = LmsProblemDetail.builder()
+                .type(URI.create(ERROR_BASE_URI + ErrorCode.INVALID_REQUEST.name()))
+                .title("Yêu cầu không hợp lệ")
+                .status(HttpStatus.BAD_REQUEST.value())
+                .detail(ex.getMessage())
+                .instance(request != null ? request.getRequestURI() : "")
+                .code(ErrorCode.INVALID_REQUEST)
+                .timestamp(Instant.now())
+                .build();
+        return ResponseEntity.badRequest().body(problem);
+    }
 }

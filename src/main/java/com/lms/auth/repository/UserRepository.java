@@ -1,13 +1,19 @@
 package com.lms.auth.repository;
 
+import com.lms.auth.entity.Role;
 import com.lms.auth.entity.User;
+import com.lms.auth.entity.User.UserStatus;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -34,10 +40,37 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     //Tìm người dùng theo email (email là duy nhất trong bảng users) - đã đăng nhập
     Optional<User> findByEmail(String email);
 
+    //Tìm người dùng theo userId
+    Optional<User> findByUserId(UUID userId);
+
+    //Lấy danh sách người dùng
+    @Query("SELECT DISTINCT u FROM User u LEFT JOIN FETCH u.roles")
+    List<User> findAllWithRoles();
+
+    //Tìm người dùng bằng user_id kèm theo role
+    @Query("SELECT u FROM User u LEFT JOIN FETCH u.roles WHERE u.userId = :userId")
+    Optional<User> findByIdWithRoles(@Param("userId") UUID userId);
+
     //Tìm người dùng theo email và vai trò (role) - theo phân quyền
     @Query("SELECT u FROM User u LEFT JOIN FETCH u.roles WHERE u.email = :email")
     Optional<User> findByEmailWithRoles(@Param("email") String email);
 
+    //Cập nhật trạng thái
+    @Modifying
+    @Query("UPDATE User u SET u.status = :status WHERE u.userId = :userId")
+    int updateUserStatus(
+        @Param("userId") UUID userId,
+        @Param("status") UserStatus status
+    );
+
+    //Cập nhật last login at
+    @Modifying 
+    @Query("UPDATE User u SET u.lastLoginAt = :lastLoginAt WHERE u.userId = :userId")
+    void updateLastLoginAt(
+        @Param("userId") UUID userId,
+        @Param("lastLoginAt") Instant lastLoginAt
+    );
+    
     //Phân trang danh sách người dùng theo trạng thái
     Page<User> findAllByStatus(User.UserStatus status, Pageable pageable);
 }

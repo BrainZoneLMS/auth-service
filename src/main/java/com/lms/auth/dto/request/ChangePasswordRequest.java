@@ -1,5 +1,7 @@
 package com.lms.auth.dto.request;
 
+import java.util.UUID;
+
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
@@ -15,6 +17,8 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class ChangePasswordRequest {
+
+    private UUID userId;
 
     @NotBlank(message = "Mật khẩu hiện tại không được để trống")
     private String currentPassword;
