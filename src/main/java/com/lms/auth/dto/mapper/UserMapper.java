@@ -43,7 +43,8 @@ public class UserMapper {
 
         if (profile != null) {
             builder.fullName(profile.getFullName())
-                    .bio(profile.getBio());
+                    .bio(profile.getBio())
+                    .avatarUrl(profile.getAvatarObjectKey());
         }
 
         return builder.build();
