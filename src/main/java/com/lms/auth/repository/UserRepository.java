@@ -4,9 +4,11 @@ import com.lms.auth.entity.Role;
 import com.lms.auth.entity.User;
 import com.lms.auth.entity.User.UserStatus;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -39,6 +41,10 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     //Tìm người dùng theo email (email là duy nhất trong bảng users) - đã đăng nhập
     Optional<User> findByEmail(String email);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT u FROM User u WHERE u.email = :email")
+    Optional<User> findByEmailForUpdate(@Param("email") String email);
 
     //Tìm người dùng theo userId
     Optional<User> findByUserId(UUID userId);

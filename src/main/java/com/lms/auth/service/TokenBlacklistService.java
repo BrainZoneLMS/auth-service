@@ -41,6 +41,27 @@ public class TokenBlacklistService {
         }
     }
 
+    public String getOtp(String email, String otp) {
+        String redisKey = "password_reset_otp:" + otp;
+        // Lấy OTP từ Redis
+        String userIdStr = redisTemplate.opsForValue().get(redisKey);
+        if (userIdStr == null) {
+            return null;
+        }
+        // Kiểm tra OTP thuộc email nào
+        String storedEmail = redisTemplate.opsForValue()
+                .get("password_reset_email:" + otp);
+
+        if (storedEmail == null || !storedEmail.equalsIgnoreCase(email)) {
+            return null;
+        }
+        // OTP hợp lệ -> Xóa Redis
+        redisTemplate.delete(redisKey);
+        redisTemplate.delete("password_reset_email:" + otp);
+
+        return userIdStr;
+    }
+
     // Lưu JTI vào Redis với TTL
     public void invalidate(String jti, Instant expiryTime) {
 

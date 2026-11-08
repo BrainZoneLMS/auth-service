@@ -112,6 +112,7 @@ class UserDtoAndMapperTest {
         assertEquals(User.UserStatus.ACTIVE, response.getStatus());
         assertEquals("Nguyen Van A", response.getFullName());
         assertEquals("LMS Student", response.getBio());
+        assertEquals("avatars/u1.png", response.getAvatarUrl());
         assertTrue(response.getRoles().contains(Role.ROLE_STUDENT));
     }
 

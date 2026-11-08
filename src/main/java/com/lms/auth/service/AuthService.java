@@ -1,6 +1,8 @@
 package com.lms.auth.service;
 
+import java.security.SecureRandom;
 import java.text.ParseException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
@@ -10,6 +12,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -59,6 +62,7 @@ public class AuthService {
     private final PasswordResetRepository passwordResetRepository;
     private final AuditLogService auditLogService;
     private final OutboxEventPublisher outboxEventPublisher;
+    private final StringRedisTemplate redisTemplate;
 
     @Transactional
     public RegisterResponse register(RegisterRequest request) {
@@ -213,27 +217,82 @@ public class AuthService {
         }
     }
 
-    @Transactional 
-    public String forgotPassword(String email) {
-        User user = userRepository.findByEmail(email)
-            .orElseThrow(() -> new IllegalArgumentException("Người dùng không tồn tại"));
-        PasswordReset passwordReset = new PasswordReset();
+    public void verifyOtp(String email, String otp) {
+        if (otp == null || otp.isBlank()) {
+            throw new IllegalArgumentException("OTP không được để trống");
+        }
+        String userIdStr = tokenBlacklistService.getOtp(email, otp);
+        if (userIdStr == null) {
+            throw new IllegalArgumentException("OTP không hợp lệ hoặc đã hết hạn");
+        }
+    }
 
-        // 1. Tạo reset token
+    @Transactional
+    public String forgotPassword(String email) {
+
+        User user = userRepository.findByEmailForUpdate(email)
+            .orElseThrow(() ->
+                new IllegalArgumentException("Người dùng không tồn tại")
+            );
+
+        Instant now = Instant.now();
+
+        PasswordReset activePasswordReset = passwordResetRepository
+            .findFirstByUserIdAndStatusAndExpiresAtAfterOrderByCreatedAtDesc(
+                user.getUserId(),
+                PasswordReset.ResetStatus.ACTIVE,
+                now
+            )
+            .orElse(null);
+
+        if (activePasswordReset != null) {
+            // Sử dụng reset token còn hiệu lực
+            recordPasswordResetRequestedAudit(user);
+            return activePasswordReset.getTokenHash();
+        }
+
+        // Tạo reset token mới
         String resetToken = UUID.randomUUID().toString();
-        // 2. Lưu reset token vào password_reset table
+
+        PasswordReset passwordReset = new PasswordReset();
         passwordReset.setPasswordResetId(UUID.randomUUID());
         passwordReset.setUserId(user.getUserId());
         passwordReset.setTokenHash(resetToken);
         passwordReset.setStatus(PasswordReset.ResetStatus.ACTIVE);
-        passwordReset.setExpiresAt(Instant.now().plus(15, ChronoUnit.MINUTES));
+        passwordReset.setExpiresAt(now.plus(15, ChronoUnit.MINUTES));
+
         passwordResetRepository.save(passwordReset);
 
-        // 3. Ghi outbox sự kiện PASSWORD_RESET_REQUESTED và audit log
-        recordPasswordResetOutboxAndAudit(user, resetToken);
+        // 1. Tạo OTP 6 chữ số
+        String otp = String.format(
+            "%06d",
+            new SecureRandom().nextInt(1_000_000)
+        );
+
+        if (redisTemplate != null) {
+            // 2. Lưu OTP vào Redis trong 15 phút
+            String redisKey = "password_reset_otp:" + otp;
+
+            redisTemplate.opsForValue().set(
+                redisKey,
+                user.getUserId().toString(),
+                Duration.ofMinutes(15)
+            );
+
+            // 3. Lưu email tương ứng với OTP
+            redisTemplate.opsForValue().set(
+                "password_reset_email:" + otp,
+                user.getEmail(),
+                Duration.ofMinutes(15)
+            );
+        }
+
+        // 4. Ghi Outbox Event và Audit Log
+        recordPasswordResetOutboxAndAudit(user, resetToken, otp);
 
         return resetToken;
     }
+
 
     @Transactional 
     public void resetPassword(String resetToken, String newPassword) {
@@ -245,7 +304,7 @@ public class AuthService {
             passwordReset.setStatus(PasswordReset.ResetStatus.EXPIRED);
             passwordResetRepository.save(passwordReset);
             throw new IllegalArgumentException("Reset token đã hết hạn");
-        }
+        }        
 
         User user = userRepository.findByUserId(passwordReset.getUserId())
             .orElseThrow(() -> new IllegalArgumentException("Người dùng không tồn tại"));
@@ -437,17 +496,22 @@ public class AuthService {
     }
 
     // 5. Ghi nhận Outbox Event PASSWORD_RESET_REQUESTED sang RabbitMQ và Audit Log khi quên mật khẩu.
-    private void recordPasswordResetOutboxAndAudit(User user, String resetToken) {
+    private void recordPasswordResetOutboxAndAudit(User user, String resetToken, String otp) {
         if (outboxEventPublisher != null) {
             Map<String, Object> payload = Map.of(
                     "userId", user.getUserId().toString(),
                     "email", user.getEmail(),
                     "resetToken", resetToken,
+                    "otp", otp,
                     "expiresInMinutes", 15
             );
             outboxEventPublisher.enqueue("User", user.getUserId(), EventType.PASSWORD_RESET_REQUESTED, null, payload);
         }
 
+        recordPasswordResetRequestedAudit(user);
+    }
+
+    private void recordPasswordResetRequestedAudit(User user) {
         if (auditLogService != null) {
             Map<String, Object> metadata = Map.of(
                     "email", user.getEmail(),

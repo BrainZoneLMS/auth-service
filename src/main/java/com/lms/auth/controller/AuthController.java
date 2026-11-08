@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.lms.auth.dto.request.ChangePasswordRequest;
 import com.lms.auth.dto.request.LoginRequest;
 import com.lms.auth.dto.request.LogoutRequest;
+import com.lms.auth.dto.request.OtpConfirmRequest;
 import com.lms.auth.dto.request.PasswordResetConfirmRequest;
 import com.lms.auth.dto.request.PasswordResetRequest;
 import com.lms.auth.dto.request.RefreshTokenRequest;
@@ -65,10 +66,17 @@ public class AuthController {
     public ResponseEntity<MessageResponse> forgotPassword(@RequestBody PasswordResetRequest request) {
         String resetToken = authService.forgotPassword(request.getEmail());
         MessageResponse response = MessageResponse.builder()
-            .message("yêu cầu đặt lại mật khẩu đã được chấp nhận.")
-            .data(resetToken)
+            .message(resetToken)
             .build();
         return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/verify-otp")
+    public ResponseEntity<MessageResponse> verifyOtp(@RequestBody OtpConfirmRequest request) {
+        authService.verifyOtp(request.getEmail(), request.getOtp());
+        return ResponseEntity.ok(MessageResponse.builder()
+            .message("OTP hợp lệ.")
+            .build());
     }
 
     @PostMapping("/reset-password")
