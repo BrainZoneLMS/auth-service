@@ -1,5 +1,6 @@
 package com.lms.auth.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.lms.auth.entity.Role;
 import com.lms.auth.entity.User;
 import lombok.AllArgsConstructor;
@@ -40,6 +41,16 @@ public class UserResponse {
     private Instant updatedAt;
 
     private Instant lastLoginAt;
+
+    @JsonProperty("id")
+    public UUID getId() {
+        return userId;
+    }
+
+    @JsonProperty("id")
+    public void setId(UUID id) {
+        this.userId = id;
+    }
 
     public static UserResponse from(User user) {
         return UserResponse.builder()

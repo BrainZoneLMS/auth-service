@@ -1,4 +1,5 @@
 package com.lms.auth.controller;
+
 import jakarta.validation.Valid;
 import java.util.UUID;
 
@@ -8,6 +9,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -30,6 +32,10 @@ import com.lms.common.dto.api.ApiResponse;
 
 import lombok.RequiredArgsConstructor;
 
+/**
+ * Controller xử lý luồng xác thực người dùng (CB-01 §3.1, DES-SRV-01 §5.1).
+ * Toàn bộ response tuân thủ ApiResponse envelope hoặc mã HTTP chuẩn (201, 202, 204).
+ */
 @RestController
 @RequestMapping("/api/v1/auth")
 @RequiredArgsConstructor
@@ -39,15 +45,15 @@ public class AuthController {
     private final UserService userService;
 
     @PostMapping("/register")
-    public ResponseEntity<RegisterResponse> register(@Valid @RequestBody RegisterRequest request) {
+    public ResponseEntity<ApiResponse<RegisterResponse>> register(@Valid @RequestBody RegisterRequest request) {
         RegisterResponse response = authService.register(request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(response));
     }
 
     @PostMapping("/login")
-    public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
+    public ApiResponse<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
         LoginResponse response = authService.login(request);
-        return ResponseEntity.ok(response); 
+        return ApiResponse.ok(response); 
     }
 
     @PostMapping("/refresh-token")
@@ -57,29 +63,37 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
-    public ResponseEntity<Void> logout(@RequestBody LogoutRequest request) {
+    public ResponseEntity<Void> logout(
+            @RequestHeader(value = "Authorization", required = false) String authHeader,
+            @RequestBody(required = false) LogoutRequest request) {
+        if (request == null) {
+            request = new LogoutRequest();
+        }
+        if ((request.getToken() == null || request.getToken().isBlank()) && authHeader != null && authHeader.startsWith("Bearer ")) {
+            request.setToken(authHeader.substring(7));
+        }
         authService.logout(request);
         return ResponseEntity.noContent().build();
     }
     
-    @PostMapping("/forgot-password")
-    public ResponseEntity<MessageResponse> forgotPassword(@RequestBody PasswordResetRequest request) {
-        String resetToken = authService.forgotPassword(request.getEmail());
+    @PostMapping({"/password-reset/request", "/forgot-password"})
+    public ResponseEntity<ApiResponse<MessageResponse>> forgotPassword(@RequestBody PasswordResetRequest request) {
+        authService.forgotPassword(request.getEmail());
         MessageResponse response = MessageResponse.builder()
-            .message(resetToken)
+            .message("RESET_REQUEST_ACCEPTED")
             .build();
-        return ResponseEntity.ok(response);
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(ApiResponse.ok(response));
     }
 
     @PostMapping("/verify-otp")
-    public ResponseEntity<MessageResponse> verifyOtp(@RequestBody OtpConfirmRequest request) {
+    public ApiResponse<MessageResponse> verifyOtp(@RequestBody OtpConfirmRequest request) {
         authService.verifyOtp(request.getEmail(), request.getOtp());
-        return ResponseEntity.ok(MessageResponse.builder()
+        return ApiResponse.ok(MessageResponse.builder()
             .message("OTP hợp lệ.")
             .build());
     }
 
-    @PostMapping("/reset-password")
+    @PostMapping({"/password-reset/confirm", "/reset-password"})
     public ResponseEntity<Void> resetPassword(@Valid @RequestBody PasswordResetConfirmRequest request) {
         authService.resetPassword(request.getResetToken(), request.getNewPassword());
         return ResponseEntity.noContent().build(); 
@@ -96,6 +110,4 @@ public class AuthController {
         UserResponse response = userService.userInfo(userId);
         return ApiResponse.ok(response);
     }
-
-
 }

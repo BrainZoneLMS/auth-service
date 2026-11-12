@@ -52,6 +52,8 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class AuthService {
 
+    private static final long OTP_EXPIRATION_MINUTES = 5L;
+
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final RoleRepository roleRepository;
@@ -259,7 +261,7 @@ public class AuthService {
         passwordReset.setUserId(user.getUserId());
         passwordReset.setTokenHash(resetToken);
         passwordReset.setStatus(PasswordReset.ResetStatus.ACTIVE);
-        passwordReset.setExpiresAt(now.plus(15, ChronoUnit.MINUTES));
+        passwordReset.setExpiresAt(now.plus(OTP_EXPIRATION_MINUTES, ChronoUnit.MINUTES));
 
         passwordResetRepository.save(passwordReset);
 
@@ -270,20 +272,20 @@ public class AuthService {
         );
 
         if (redisTemplate != null) {
-            // 2. Lưu OTP vào Redis trong 15 phút
+            // 2. Lưu OTP vào Redis trong 5 phút
             String redisKey = "password_reset_otp:" + otp;
 
             redisTemplate.opsForValue().set(
                 redisKey,
                 user.getUserId().toString(),
-                Duration.ofMinutes(15)
+                Duration.ofMinutes(OTP_EXPIRATION_MINUTES)
             );
 
             // 3. Lưu email tương ứng với OTP
             redisTemplate.opsForValue().set(
                 "password_reset_email:" + otp,
                 user.getEmail(),
-                Duration.ofMinutes(15)
+                Duration.ofMinutes(OTP_EXPIRATION_MINUTES)
             );
         }
 
@@ -503,7 +505,7 @@ public class AuthService {
                     "email", user.getEmail(),
                     "resetToken", resetToken,
                     "otp", otp,
-                    "expiresInMinutes", 15
+                    "expiresInMinutes", OTP_EXPIRATION_MINUTES
             );
             outboxEventPublisher.enqueue("User", user.getUserId(), EventType.PASSWORD_RESET_REQUESTED, null, payload);
         }

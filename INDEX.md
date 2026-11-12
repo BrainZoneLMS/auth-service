@@ -4,7 +4,7 @@ type: index
 title: Bản đồ Chỉ mục Tài liệu & Kiến trúc Mã nguồn auth-service
 status: approved
 version: 1.0
-last_updated: 2026-10-26
+last_updated: 2026-11-13
 ---
 
 # BẢN ĐỒ CHỈ MỤC TÀI LIỆU DỰ ÁN (GLOBAL DOCUMENT INDEX)
@@ -95,22 +95,33 @@ src/main/java/com/lms/auth/
 ├── AuthServiceApplication.java         # Main Entry Point Spring Boot
 │
 ├── config/                             # Cấu hình hệ thống
-│   └── SecurityConfig.java             # Spring Security, PasswordEncoder (BCrypt), Stateless JWT filter
+│   ├── SecurityConfig.java             # Spring Security, PasswordEncoder (BCrypt), Stateless JWT filter
+│   └── JwtTokenProvider.java           # Quản lý ký số và kiểm tra JWT bằng Nimbus JOSE + JWT
 │
 ├── controller/                         # REST Controllers
-│   ├── AuthController.java             # /api/v1/auth: register, login
+│   ├── AuthController.java             # /api/v1/auth: register, login, refresh-token, logout, reset-password
+│   ├── AdminController.java            # /api/v1/admin: users, roles, status
+│   ├── UserController.java             # /api/v1/users: profile, change-password
+│   ├── UserMetricsController.java      # /internal/users: metrics, user info
+│   ├── AuditLogController.java         # /api/v1/admin/audit-logs: tra cứu nhật ký kiểm toán
 │   └── PingController.java             # /ping, /api/v1/ping: kiểm tra sức khỏe Postgres, Redis, RabbitMQ
 │
 ├── service/                            # Tầng nghiệp vụ xử lý logic
 │   ├── AuthService.java                # Xác thực người dùng, băm mật khẩu, đăng ký & đăng nhập
 │   ├── UserService.java                # Quản lý hồ sơ người dùng
+│   ├── AuditLogService.java            # Ghi nhận (append-only) và tra cứu nhật ký kiểm toán
+│   ├── OutboxEventPublisher.java       # Quét outbox_events và xuất bản sang RabbitMQ (lms.events)
 │   └── strategy/                       # Chiến lược xác thực đa hình (Strategy Pattern)
 │       ├── AuthStrategy.java           # Interface chiến lược xác thực
 │       ├── AuthType.java               # Enum: EMAIL_PASSWORD, GOOGLE_OAUTH2, GITHUB_OAUTH2
 │       └── PasswordAuthStrategy.java   # Xác thực bằng Email & Mật khẩu
 │
 ├── repository/                         # Spring Data JPA Repositories
-│   └── UserRepository.java             # Truy vấn người dùng theo email (existsByEmail, findByEmail)
+│   ├── UserRepository.java             # Truy vấn người dùng theo email (existsByEmail, findByEmail)
+│   ├── RoleRepository.java             # Truy vấn vai trò theo mã định danh (findByCode)
+│   ├── RefreshTokenRepository.java     # Quản lý refresh token & hỗ trợ xoay vòng RTR (findByTokenHash, findAllByFamilyId)
+│   ├── AuditLogRepository.java         # Truy vấn nhật ký kiểm toán hỗ trợ JpaSpecificationExecutor
+│   └── OutboxEventRepository.java      # Quản lý outbox_events hỗ trợ quét pending events qua index
 │
 ├── entity/                             # JPA Entities (Tuân thủ triệt để PK <tablename_id>)
 │   ├── User.java                       # Bảng users: user_id (UUID), email, password_hash, status

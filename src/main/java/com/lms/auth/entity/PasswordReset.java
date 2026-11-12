@@ -20,7 +20,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Thực thể PasswordReset: Quản lý token yêu cầu đặt lại mật khẩu một lần (TTL: 15 phút).
+ * Thực thể PasswordReset: Quản lý token yêu cầu đặt lại mật khẩu một lần (TTL: 5 phút).
  * Khớp với bảng password_resets trong CSDL PostgreSQL auth_db (Khóa chính: password_reset_id).
  */
 @Entity

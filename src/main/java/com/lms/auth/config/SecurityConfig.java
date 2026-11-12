@@ -55,7 +55,7 @@ public class SecurityConfig {
         "/actuator/**",
         "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html",
         "/api/v1/auth/**", "/api/v1/admin/**", "/api/v1/me",
-        "/api/internal/**"
+        "/api/internal/**", "/internal/**"
     };
 
     @Value("${lms.jwt.secret-key}")
@@ -79,6 +79,12 @@ public class SecurityConfig {
         // Cấp phép truy cập với API public 
         httpSecurity.authorizeHttpRequests(request -> 
             request.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                .requestMatchers(
+                    "/ping", "/api/v1/ping/**",
+                    "/actuator/**",
+                    "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html",
+                    "/internal/**", "/api/internal/**"
+                ).permitAll()
                 .requestMatchers(HttpMethod.POST, PUBLIC_ENDPOINTS).permitAll()
                 .anyRequest().authenticated()
         );

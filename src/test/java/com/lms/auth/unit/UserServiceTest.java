@@ -143,4 +143,61 @@ class UserServiceTest {
                 userService.updateProfile(userId, "Name", null, null)
         );
     }
+
+    @Test
+    @DisplayName("listUsers(Pageable) - trả về PageResponse đúng cấu trúc phân trang")
+    void testListUsersWithPageable() {
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(0, 10);
+        User user = User.builder()
+                .userId(UUID.randomUUID())
+                .email("student@example.com")
+                .status(User.UserStatus.ACTIVE)
+                .roles(Set.of())
+                .createdAt(Instant.now())
+                .build();
+        org.springframework.data.domain.Page<User> pageResult = new org.springframework.data.domain.PageImpl<>(
+                java.util.List.of(user), pageable, 1
+        );
+
+        when(userRepository.findAll(pageable)).thenReturn(pageResult);
+
+        com.lms.common.dto.api.PageResponse<UserResponse> response = userService.listUsers(pageable);
+
+        assertNotNull(response);
+        assertEquals(1, response.getTotalElements());
+        assertEquals(0, response.getPage());
+        assertEquals(10, response.getSize());
+        assertEquals(1, response.getContent().size());
+    }
+
+    @Test
+    @DisplayName("getUserMetrics - tổng hợp và trả về đúng số liệu người dùng")
+    void testGetUserMetrics() {
+        when(userRepository.count()).thenReturn(100L);
+        when(userRepository.countByStatus(User.UserStatus.ACTIVE)).thenReturn(85L);
+        when(userRepository.countByStatus(User.UserStatus.PENDING_VERIFICATION)).thenReturn(10L);
+        when(userRepository.countByStatus(User.UserStatus.LOCKED)).thenReturn(5L);
+        when(userRepository.countByCreatedAtAfter(any())).thenReturn(8L);
+
+        java.util.List<Object[]> roleRows = java.util.List.of(
+                new Object[]{"ROLE_STUDENT", 80L},
+                new Object[]{"ROLE_INSTRUCTOR", 15L},
+                new Object[]{"ROLE_ADMIN", 5L}
+        );
+        when(userRepository.countUsersByRole()).thenReturn(roleRows);
+
+        com.lms.auth.dto.response.UserMetricsResponse response = userService.getUserMetrics();
+
+        assertNotNull(response);
+        assertEquals(100L, response.getTotal());
+        assertEquals(85L, response.getActive());
+        assertEquals(10L, response.getPendingVerification());
+        assertEquals(5L, response.getLocked());
+        assertEquals(8L, response.getNewUsers());
+        assertEquals(80L, response.getByRole().get("ROLE_STUDENT"));
+        assertEquals(15L, response.getByRole().get("ROLE_INSTRUCTOR"));
+        assertEquals(5L, response.getByRole().get("ROLE_ADMIN"));
+        assertNotNull(response.getPeriod());
+        assertNotNull(response.getAsOf());
+    }
 }

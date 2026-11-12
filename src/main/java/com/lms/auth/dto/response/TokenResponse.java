@@ -1,5 +1,6 @@
 package com.lms.auth.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -47,5 +48,15 @@ public class TokenResponse {
         private String email;
         private String fullName;
         private Set<String> roles;
+
+        @JsonProperty("id")
+        public UUID getId() {
+            return userId;
+        }
+
+        @JsonProperty("id")
+        public void setId(UUID id) {
+            this.userId = id;
+        }
     }
 }

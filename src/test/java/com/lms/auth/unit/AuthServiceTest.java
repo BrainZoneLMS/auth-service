@@ -41,12 +41,16 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+
+import org.mockito.ArgumentCaptor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -159,8 +163,18 @@ class AuthServiceTest {
         String returnedToken = authService.forgotPassword(email);
 
         assertNotNull(returnedToken);
-        verify(passwordResetRepository).save(any(PasswordReset.class));
-        verify(outboxEventPublisher).enqueue(eq("User"), eq(userId), any(), isNull(), any());
+        ArgumentCaptor<PasswordReset> resetCaptor = ArgumentCaptor.forClass(PasswordReset.class);
+        verify(passwordResetRepository).save(resetCaptor.capture());
+        long ttlSeconds = Duration.between(Instant.now(), resetCaptor.getValue().getExpiresAt()).getSeconds();
+        assertTrue(ttlSeconds > 240 && ttlSeconds <= 300, "PasswordReset TTL phải xấp xỉ 5 phút");
+
+        verify(valueOperations).set(any(String.class), eq(userId.toString()), eq(Duration.ofMinutes(5)));
+        verify(valueOperations).set(any(String.class), eq(email), eq(Duration.ofMinutes(5)));
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> payloadCaptor = ArgumentCaptor.forClass(Map.class);
+        verify(outboxEventPublisher).enqueue(eq("User"), eq(userId), any(), isNull(), payloadCaptor.capture());
+        assertEquals(5L, payloadCaptor.getValue().get("expiresInMinutes"));
         verify(auditLogService).record(
                 isNull(),
                 eq(userId),

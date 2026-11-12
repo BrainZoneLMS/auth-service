@@ -77,6 +77,16 @@ public interface UserRepository extends JpaRepository<User, UUID> {
         @Param("lastLoginAt") Instant lastLoginAt
     );
     
-    //Phân trang danh sách người dùng theo trạng thái
+    // Phân trang danh sách người dùng theo trạng thái
     Page<User> findAllByStatus(User.UserStatus status, Pageable pageable);
+
+    // Đếm số người dùng theo trạng thái
+    long countByStatus(UserStatus status);
+
+    // Đếm số người dùng mới đăng ký từ mốc thời gian nhất định
+    long countByCreatedAtAfter(Instant after);
+
+    // Đếm số người dùng theo từng Role
+    @Query("SELECT r.code, COUNT(u) FROM User u JOIN u.roles r GROUP BY r.code")
+    List<Object[]> countUsersByRole();
 }

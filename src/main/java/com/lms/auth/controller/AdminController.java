@@ -1,6 +1,10 @@
 package com.lms.auth.controller;
-import java.util.*;
-import org.springframework.http.ResponseEntity;
+
+import java.util.UUID;
+
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -10,26 +14,21 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
 import com.lms.auth.dto.request.UpdateUserRolesRequest;
 import com.lms.auth.dto.request.UpdateUserStatusRequest;
 import com.lms.auth.dto.response.UserResponse;
 import com.lms.auth.service.AdminService;
 import com.lms.auth.service.UserService;
 import com.lms.common.dto.api.ApiResponse;
+import com.lms.common.dto.api.PageResponse;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
-
-/*
-    GET	/admin/users	Lấy danh sách tất cả người dùng
-    GET	/admin/users/{id}	Xem chi tiết người dùng bất kỳ
-    PATCH	/admin/users/{id}/status	Khóa / mở khóa tài khoản
-    PUT	/admin/users/{id}/roles	Cấp / thay đổi quyền người dùng
-    DELETE	/admin/users/{id}	Xóa tài khoản (nếu nghiệp vụ cho phép)
-    GET	/admin/users/{id}/sessions	Xem các phiên đăng nhập (nếu triển khai)
-*/
-
+/**
+ * Controller quản trị tài khoản người dùng dành cho Admin (CB-01 §3.1, DES-SRV-01 §5.1).
+ */
 @RestController 
 @RequestMapping("/api/v1/admin")
 @PreAuthorize("hasAuthority('ROLE_ADMIN')")
@@ -38,39 +37,43 @@ public class AdminController {
     private final AdminService adminService;
     private final UserService userService;
 
-    // 1. load toàn bộ danh sách người dùng
+    // 1. Load danh sách người dùng có phân trang
     @GetMapping("/users")
-    public ApiResponse<List<UserResponse>> listUser(){
-        List<UserResponse> users = userService.listUsers();
-        return ApiResponse.ok(users);
+    public ApiResponse<PageResponse<UserResponse>> listUsers(
+            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
+        PageResponse<UserResponse> response = userService.listUsers(pageable);
+        return ApiResponse.ok(response);
     }
 
-    // 2. update quyền người dung
-    @PutMapping("/{userId}/roles")
-    public ResponseEntity<Void> updateUserRoles(
-        @PathVariable UUID userId, 
-        @Valid @RequestBody UpdateUserRolesRequest request) {
-        
+    // 2. Xem chi tiết người dùng theo userId
+    @GetMapping("/users/{userId}")
+    public ApiResponse<UserResponse> getUserById(@PathVariable UUID userId) {
+        UserResponse response = userService.userInfo(userId);
+        return ApiResponse.ok(response);
+    }
+
+    // 3. Cập nhật quyền người dùng
+    @PutMapping({"/users/{userId}/roles", "/{userId}/roles"})
+    public ApiResponse<UserResponse> updateUserRoles(
+            @PathVariable UUID userId, 
+            @Valid @RequestBody UpdateUserRolesRequest request) {
         adminService.assignRoleToUser(userId, request.getRoles());
-        return ResponseEntity.noContent().build();
+        return ApiResponse.ok(userService.userInfo(userId));
     }
 
-    // 3. Khóa/ mở khóa tài khoản
-    @PatchMapping("/{userId}/status")
-    public ApiResponse<Void> updateUserStatus(
-        @PathVariable UUID userId, 
-        @Valid @RequestBody UpdateUserStatusRequest request) {
-
+    // 4. Khóa / mở khóa tài khoản người dùng
+    @PatchMapping({"/users/{userId}/status", "/{userId}/status"})
+    public ApiResponse<UserResponse> updateUserStatus(
+            @PathVariable UUID userId, 
+            @Valid @RequestBody UpdateUserStatusRequest request) {
         adminService.updateUserStatus(userId, request.getStatus());
-        return ApiResponse.ok();
+        return ApiResponse.ok(userService.userInfo(userId));
     }
 
-    // 4. xóa người dùng theo user_id
-    @DeleteMapping("/delete/{userId}")
-    public ApiResponse<Void> deleteUserId(@PathVariable UUID userId) {
+    // 5. Xóa người dùng theo userId
+    @DeleteMapping({"/users/{userId}", "/delete/{userId}"})
+    public ApiResponse<Void> deleteUser(@PathVariable UUID userId) {
         adminService.deleteUser(userId);
         return ApiResponse.ok();
     }
-    
-    
 }

@@ -52,8 +52,12 @@ public class OutboxEventPublisher {
 
     /**
      * Định kỳ quét các outbox event chưa được gửi (PENDING hoặc FAILED với retry_count < maxRetries).
+     * Mặc định quét mỗi 10 giây (10000ms), hoãn lần quét đầu tiên 10 giây sau khi ứng dụng khởi động.
      */
-    @Scheduled(fixedDelayString = "${lms.outbox.poll-interval-ms:2000}")
+    @Scheduled(
+            fixedDelayString = "${lms.outbox.poll-interval-ms:10000}",
+            initialDelayString = "${lms.outbox.initial-delay-ms:10000}"
+    )
     public void publishPendingEvents() {
         Pageable pageable = PageRequest.of(0, batchSize);
         List<OutboxEvent> pendingEvents = outboxEventRepository.findPendingEvents(
