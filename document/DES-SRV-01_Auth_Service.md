@@ -2,9 +2,9 @@
 id: DES-SRV-01
 type: design
 title: Đặc tả Thiết kế Chi tiết Auth & Identity Service (Service Design Specification)
-status: draft
-version: 0.1
-last_updated: 2026-09-16
+status: approved
+version: 1.0
+last_updated: 2026-11-13
 relates_to: [DES-001, REQ-001, REF-003, ADR-001, ADR-002, ADR-003, ADR-004, ADR-005, ADR-008, ADR-009, UC-GUEST-03, UC-GUEST-04, UC-COM-01, UC-COM-02, UC-COM-03, UC-COM-04, UC-COM-05, UC-ADM-05, UC-ADM-06, UC-ADM-07, UC-ADM-08]
 ---
 
@@ -666,7 +666,7 @@ erDiagram
 
 ## 5. Hợp đồng RESTful API Chính (API Contracts) {#section-5-api}
 
-### 5.1. Danh mục Public REST APIs (`/api/v1/**`) {#api-public-list}
+### 5.1. Danh mục Public REST APIs (`/api/v1/**` và `/ping`) {#api-public-list}
 
 | Method | URI | RBAC | Tóm tắt |
 | :--- | :--- | :--- | :--- |
@@ -675,15 +675,19 @@ erDiagram
 | `POST` | `/api/v1/auth/refresh-token` | Public với Refresh Token | Rotation, cấp cặp token mới. |
 | `POST` | `/api/v1/auth/logout` | Authenticated | Revoke session và blacklist token. |
 | `POST` | `/api/v1/auth/password-reset/request` | Public | Tạo yêu cầu reset và phát event nếu email tồn tại. |
+| `POST` | `/api/v1/auth/verify-otp` | Public | Xác thực mã OTP 6 chữ số lưu trong Redis cho luồng khôi phục tài khoản. |
 | `POST` | `/api/v1/auth/password-reset/confirm` | Public với reset token | Đặt mật khẩu mới, revoke phiên cũ. |
 | `GET` | `/api/v1/users/me` | Authenticated | Đọc profile và roles của chính user. |
 | `PATCH` | `/api/v1/users/me` | Authenticated | Cập nhật full name, bio, avatar reference. |
 | `POST` | `/api/v1/users/me/change-password` | Authenticated | Đổi mật khẩu, revoke phiên cũ. |
-| `GET` | `/api/v1/admin/users` | `ROLE_ADMIN` | Tìm kiếm/phân trang người dùng. |
+| `GET` | `/api/v1/admin/users` | `ROLE_ADMIN` | Tìm kiếm/phân trang người dùng (`PageResponse`). |
 | `GET` | `/api/v1/admin/users/{userId}` | `ROLE_ADMIN` | Xem chi tiết user đã redact. |
-| `PATCH` | `/api/v1/admin/users/{userId}/status` | `ROLE_ADMIN` | Lock/unlock tài khoản. |
-| `PUT` | `/api/v1/admin/users/{userId}/roles` | `ROLE_ADMIN` | Thay thế tập role hợp lệ. |
-| `GET` | `/api/v1/admin/audit-logs` | `ROLE_ADMIN` | Tra cứu audit log read-only. |
+| `PATCH` | `/api/v1/admin/users/{userId}/status` | `ROLE_ADMIN` | Lock/unlock tài khoản, trả về User đã cập nhật. |
+| `PUT` | `/api/v1/admin/users/{userId}/roles` | `ROLE_ADMIN` | Thay thế tập role hợp lệ, trả về User đã cập nhật. |
+| `DELETE` | `/api/v1/admin/users/{userId}` | `ROLE_ADMIN` | Xóa tài khoản người dùng và ghi nhận kiểm toán `USER_DELETED`. |
+| `GET` | `/api/v1/admin/audit-logs` | `ROLE_ADMIN` | Tra cứu audit log read-only (`PageResponse`). |
+| `GET` | `/ping`, `/api/v1/ping` | Public | Kiểm tra trạng thái toàn diện dịch vụ (PostgreSQL, Redis, RabbitMQ). |
+| `GET` | `/api/v1/ping/db`, `/redis`, `/rabbitmq` | Public | Kiểm tra riêng lẻ từng thành phần phụ thuộc. |
 
 Headers authenticated: `Authorization: Bearer <ACCESS_TOKEN>`, `X-Correlation-Id` do Gateway tạo/forward. Service chỉ tin `X-User-Id`/`X-User-Roles` khi request đến từ Gateway hoặc mạng nội bộ được allowlist.
 
@@ -692,6 +696,7 @@ Headers authenticated: `Authorization: Bearer <ACCESS_TOKEN>`, `X-Correlation-Id
 | Method | URI | Caller | Mục đích | Timeout/Fallback |
 | :--- | :--- | :--- | :--- | :--- |
 | `GET` | `/internal/users/metrics` | Gateway/Admin BFF | Đếm user tổng, active, pending, locked, theo role và tăng trưởng. | 2s; BFF hiển thị `stale/unknown` khi lỗi, không tự dựng số 0. |
+| `GET` | `/internal/users/{userId}` | Microservices nội bộ | Lấy thông tin user (profile, roles) qua OpenFeign call. | 1s; Circuit breaker fallback khi Auth timeout. |
 | `GET` | `/actuator/health` | Gateway/Admin BFF | Health/readiness của Auth Service theo ADR-004. | 1s; component Auth đánh dấu `DOWN` hoặc `UNKNOWN`. |
 | `GET` | `/actuator/prometheus` | Monitoring nội bộ | Metrics kỹ thuật. | Không expose qua Public Gateway. |
 

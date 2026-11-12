@@ -2,9 +2,9 @@
 id: CB-01
 type: codebase-architecture
 title: Codebase Architecture — Auth & Identity Service
-status: draft
-version: 0.2
-last_updated: 2026-09-30
+status: approved
+version: 1.0
+last_updated: 2026-11-13
 relates_to: [DES-SRV-01, REQ-001, ADR-001, ADR-002, ADR-003, ADR-004, ADR-005, ADR-008, ADR-009]
 ---
 
@@ -25,10 +25,11 @@ auth-service/
 │   │   │   │
 │   │   │   ├── controller/                         # Controller Layer (REST Endpoints)
 │   │   │   │   ├── PingController.java             # /ping, /api/v1/ping/** (kiểm tra CSDL & phụ thuộc)
-│   │   │   │   ├── AuthController.java             # /api/v1/auth/** (register, login, refresh, logout, reset)
-│   │   │   │   ├── UserController.java             # /api/v1/users/me/** (profile, change password)
-│   │   │   │   ├── AdminController.java            # /api/v1/admin/** (users, status, roles, audit-logs)
-│   │   │   │   └── UserMetricsController.java      # /internal/users/metrics (nội bộ cho Gateway/BFF)
+│   │   │   │   ├── AuthController.java             # /api/v1/auth/** (register, login, refresh, logout, reset, verify-otp)
+│   │   │   │   ├── UserController.java             # /api/v1/users/** (profile, change password)
+│   │   │   │   ├── AdminController.java            # /api/v1/admin/** (users, status, roles, delete)
+│   │   │   │   ├── AuditLogController.java         # /api/v1/admin/audit-logs (tra cứu nhật ký kiểm toán)
+│   │   │   │   └── UserMetricsController.java      # /internal/users/** (metrics, user info nội bộ cho Gateway/BFF)
 │   │   │   │
 │   │   │   ├── service/                            # Service Layer (Business Logic & Transactions)
 │   │   │   │   ├── AuthService.java                # Đăng ký, đăng nhập, refresh token rotation, logout
@@ -64,6 +65,7 @@ auth-service/
 │   │   │   │   │   ├── RefreshTokenRequest.java
 │   │   │   │   │   ├── LogoutRequest.java
 │   │   │   │   │   ├── PasswordResetRequest.java
+│   │   │   │   │   ├── OtpConfirmRequest.java
 │   │   │   │   │   ├── PasswordResetConfirmRequest.java
 │   │   │   │   │   ├── ChangePasswordRequest.java
 │   │   │   │   │   ├── UpdateProfileRequest.java
@@ -71,7 +73,9 @@ auth-service/
 │   │   │   │   │   └── UpdateUserRolesRequest.java
 │   │   │   │   ├── response/                       # Outbound Response DTOs
 │   │   │   │   │   ├── TokenResponse.java
+│   │   │   │   │   ├── LoginResponse.java
 │   │   │   │   │   ├── RegisterResponse.java
+│   │   │   │   │   ├── ResetTokenResponse.java
 │   │   │   │   │   ├── UserResponse.java
 │   │   │   │   │   ├── AuditLogResponse.java
 │   │   │   │   │   ├── UserMetricsResponse.java
@@ -226,7 +230,7 @@ Ví dụ cụ thể theo endpoint `POST /api/v1/auth/login`:
 
 Chuẩn response bao bọc: thành công `{ "data": {...} }` hoặc `{ "data": [...], "pagination": {...} }`; lỗi theo RFC 7807 `application/problem+json`.
 
-### 3.1. Public REST APIs (`/api/v1/**`)
+### 3.1. Public REST APIs (`/api/v1/**` và `/ping`)
 
 | Endpoint | Method | Request | Response (2xx) | Status | Error Response |
 | :--- | :--- | :--- | :--- | :---: | :--- |
@@ -235,21 +239,26 @@ Chuẩn response bao bọc: thành công `{ "data": {...} }` hoặc `{ "data": [
 | `/api/v1/auth/refresh-token` | POST | `{refreshToken}` | Cùng shape token như login | `200` | `401 TOKEN_INVALID`, `401 REFRESH_TOKEN_REUSE_DETECTED` |
 | `/api/v1/auth/logout` | POST | `{refreshToken?, allSessions?}` (Bearer token) | — | `204` | `401 TOKEN_INVALID` |
 | `/api/v1/auth/password-reset/request` | POST | `{email}` | `{message: RESET_REQUEST_ACCEPTED}` | `202` | `400 VALIDATION_FAILED` |
+| `/api/v1/auth/verify-otp` | POST | `{email, otp}` | `{message: "OTP hợp lệ."}` | `200` | `400 VALIDATION_FAILED`, `401 INVALID_CREDENTIALS` |
 | `/api/v1/auth/password-reset/confirm` | POST | `{resetToken, newPassword, confirmPassword}` | — | `204` | `422 RESET_TOKEN_INVALID` |
 | `/api/v1/users/me` | GET | Bearer token | `{id, email, status, fullName, bio, avatarUrl, roles, createdAt, updatedAt}` | `200` | `401 TOKEN_INVALID` |
 | `/api/v1/users/me` | PATCH | `{fullName?, bio?, avatarObjectKey?}` | User đã cập nhật | `200` | `400 VALIDATION_FAILED` |
 | `/api/v1/users/me/change-password` | POST | `{currentPassword, newPassword, confirmPassword}` | — | `204` | `401 INVALID_CREDENTIALS` |
-| `/api/v1/admin/users` | GET | Query: `page,size,sort,q,status,role` | `{data:[User], pagination}` | `200` | `403 FORBIDDEN_OPERATION` |
+| `/api/v1/admin/users` | GET | Query: `page,size,sort,q,status,role` | `{content:[User], page, size, totalElements, totalPages, last}` | `200` | `403 FORBIDDEN_OPERATION` |
 | `/api/v1/admin/users/{userId}` | GET | — | User (đã redact) | `200` | `404 USER_NOT_FOUND` |
 | `/api/v1/admin/users/{userId}/status` | PATCH | `{status, reason}` | User đã cập nhật | `200` | `404 USER_NOT_FOUND`, `403 FORBIDDEN_OPERATION` |
 | `/api/v1/admin/users/{userId}/roles` | PUT | `{roles:[...]}` | User đã cập nhật | `200` | `422 ROLE_CHANGE_NOT_ALLOWED` |
-| `/api/v1/admin/audit-logs` | GET | Query: `actorUserId,targetUserId,action,from,to,page,size` | `{data:[AuditLog], pagination}` | `200` | `403 FORBIDDEN_OPERATION` |
+| `/api/v1/admin/users/{userId}` | DELETE | — | `{success: true}` | `200` | `404 USER_NOT_FOUND`, `403 FORBIDDEN_OPERATION` |
+| `/api/v1/admin/audit-logs` | GET | Query: `actorUserId,targetUserId,action,from,to,page,size` | `{content:[AuditLog], page, size, totalElements, totalPages, last}` | `200` | `403 FORBIDDEN_OPERATION` |
+| `/ping`, `/api/v1/ping` | GET | — | `{service, port, database, redis, rabbitmq, status}` | `200/503` | `503 DEPENDENCY_UNAVAILABLE` |
+| `/api/v1/ping/db`, `/api/v1/ping/redis`, `/api/v1/ping/rabbitmq` | GET | — | `{status, ...}` | `200/503` | `503 DEPENDENCY_UNAVAILABLE` |
 
-### 3.2. Internal REST APIs (`/internal/**`, không public, chỉ Gateway/BFF gọi nội bộ)
+### 3.2. Internal REST APIs (`/internal/**`, không public, chỉ Gateway/BFF và Microservices gọi nội bộ)
 
 | Endpoint | Method | Response | Timeout/Fallback |
 | :--- | :--- | :--- | :--- |
 | `/internal/users/metrics` | GET | `{total, active, pendingVerification, locked, byRole, newUsers, period, asOf}` | 2s; BFF trả `stale/unknown` khi lỗi |
+| `/internal/users/{userId}` | GET | `{id, email, status, fullName, bio, avatarUrl, roles, createdAt, updatedAt}` | 1s; Trả thông tin user cho inter-service Feign calls |
 | `/actuator/health` | GET | `{status: UP\|DOWN}` | 1s |
 | `/actuator/prometheus` | GET | Metrics Prometheus format | Không expose qua Gateway |
 

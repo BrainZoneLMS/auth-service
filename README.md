@@ -84,15 +84,16 @@ auth-service/
 │   │   │   │
 │   │   │   ├── controller/                         # REST Controllers (/api/v1/** & /internal/**)
 │   │   │   │   ├── PingController.java             # Kiểm tra kết nối CSDL, Redis, RabbitMQ (/ping, /api/v1/ping/**)
-│   │   │   │   ├── AuthController.java             # Đăng ký, đăng nhập, refresh token, logout, reset pass
-│   │   │   │   ├── UserController.java             # Quản lý profile người dùng (/api/v1/users/me/**)
+│   │   │   │   ├── AuthController.java             # Đăng ký, đăng nhập, refresh token, logout, reset pass, verify OTP
+│   │   │   │   ├── UserController.java             # Quản lý profile người dùng (/api/v1/users/**)
 │   │   │   │   ├── AdminController.java            # Quản trị viên (/api/v1/admin/**)
-│   │   │   │   └── UserMetricsController.java      # Endpoint nội bộ cho Gateway/BFF (/internal/**)
+│   │   │   │   ├── AuditLogController.java         # Tra cứu nhật ký kiểm toán (/api/v1/admin/audit-logs)
+│   │   │   │   └── UserMetricsController.java      # Endpoint nội bộ cho Gateway/BFF (/internal/users/**)
 │   │   │   │
 │   │   │   ├── service/                            # Nghiệp vụ & Business Logic
-│   │   │   │   ├── AuthService.java                # Xử lý xác thực, cấp token, xoay vòng token (RTR)
-│   │   │   │   ├── UserService.java                # Quản lý hồ sơ, đổi mật khẩu, avatar presigned URL
-│   │   │   │   ├── AdminService.java               # Khóa/mở tài khoản, phân quyền, kiểm tra last-admin
+│   │   │   │   ├── AuthService.java                # Xử lý xác thực, cấp token, xoay vòng token (RTR), OTP
+│   │   │   │   ├── UserService.java                # Quản lý hồ sơ, đổi mật khẩu, phân trang, metrics người dùng
+│   │   │   │   ├── AdminService.java               # Khóa/mở tài khoản, phân quyền, kiểm tra last-admin, xóa user
 │   │   │   │   ├── AuditLogService.java            # Ghi và tra cứu audit log
 │   │   │   │   └── OutboxEventPublisher.java       # Quét và xuất bản outbox event sang RabbitMQ
 │   │   │   │
@@ -116,28 +117,31 @@ auth-service/
 │   │   │   │   ├── AuditLog.java                   # Bảng audit_logs (PK: audit_log_id)
 │   │   │   │   └── OutboxEvent.java                # Bảng outbox_events (PK: outbox_event_id)
 │   │   │   │
-│   │   │   ├── dto/                                # Data Transfer Objects & MapStruct Mappers
+│   │   │   ├── dto/                                # Data Transfer Objects & Mappers
 │   │   │   │   ├── request/                        # Inbound Request DTOs (có Bean Validation)
 │   │   │   │   │   ├── RegisterRequest.java        # fullName, email, password, confirmPassword
 │   │   │   │   │   ├── LoginRequest.java           # email, password
 │   │   │   │   │   ├── RefreshTokenRequest.java    # refreshToken
-│   │   │   │   │   ├── LogoutRequest.java          # refreshToken, allSessions
+│   │   │   │   │   ├── LogoutRequest.java          # refreshToken, allSessions, token
 │   │   │   │   │   ├── PasswordResetRequest.java   # email
+│   │   │   │   │   ├── OtpConfirmRequest.java      # email, otp
 │   │   │   │   │   ├── PasswordResetConfirmRequest.java # resetToken, newPassword, confirmPassword
 │   │   │   │   │   ├── ChangePasswordRequest.java  # currentPassword, newPassword, confirmPassword
 │   │   │   │   │   ├── UpdateProfileRequest.java   # fullName, bio, avatarObjectKey
 │   │   │   │   │   ├── UpdateUserStatusRequest.java# status, reason
 │   │   │   │   │   └── UpdateUserRolesRequest.java # roles (Set<String>)
 │   │   │   │   │
-│   │   │   │   ├── response/                       # Outbound Response DTOs (có <tablename_id>)
+│   │   │   │   ├── response/                       # Outbound Response DTOs
 │   │   │   │   │   ├── TokenResponse.java          # accessToken, refreshToken, expiresIn, user
+│   │   │   │   │   ├── LoginResponse.java          # accessToken, refreshToken, expiresIn, user, status
 │   │   │   │   │   ├── RegisterResponse.java       # userId, status, message
+│   │   │   │   │   ├── ResetTokenResponse.java     # resetToken
 │   │   │   │   │   ├── UserResponse.java           # userId, email, fullName, bio, avatarUrl, roles...
 │   │   │   │   │   ├── AuditLogResponse.java       # auditLogId, actorUserId, action, metadata...
 │   │   │   │   │   ├── UserMetricsResponse.java    # total, active, locked, byRole, asOf
 │   │   │   │   │   └── MessageResponse.java        # message
 │   │   │   │   │
-│   │   │   │   └── mapper/                         # MapStruct Mappers
+│   │   │   │   └── mapper/                         # MapStruct & Explicit Mappers
 │   │   │   │       └── UserMapper.java             # Map Entity <-> DTO an toàn
 │   │   │   │
 │   │   │   ├── config/                             # Cấu hình Spring & Hạ tầng
@@ -149,9 +153,11 @@ auth-service/
 │   │   │   │   └── OpenApiConfig.java              # Cấu hình Swagger / OpenAPI documentation
 │   │   │   │
 │   │   │   └── exception/                          # Xử lý ngoại lệ & chuẩn RFC 7807
-│   │   │       ├── GlobalExceptionHandler.java     # @RestControllerAdvice chuẩn Problem Details
-│   │   │       ├── AuthException.java
-│   │   │       └── ErrorCode.java
+│   │   │       ├── AuthExceptionHandler.java       # @RestControllerAdvice bổ sung RFC 7807
+│   │   │       ├── AccountLockedException.java
+│   │   │       ├── EmailAlreadyExistsException.java
+│   │   │       ├── InvalidCredentialsException.java
+│   │   │       └── PasswordMismatchException.java
 │   │   │
 │   │   └── resources/
 │   │       ├── db/migration/                       # Flyway SQL Scripts (V1, V2, V3)
@@ -160,12 +166,24 @@ auth-service/
 │   │       ├── application-docker.yml              # Cấu hình chạy container Docker
 │   │       └── logback-spring.xml                  # Cấu hình Logging có cấu trúc JSON
 │   │
-│   └── test/                                       # Unit tests & Integration tests
+│   └── test/                                       # Unit tests & Contract tests
 │       └── java/com/lms/auth/
-│           ├── unit/                               # JUnit 5, Mockito & DTO tests
-│           │   ├── AuthServiceSanityTest.java
-│           │   └── UserDtoAndMapperTest.java
-│           └── integration/                        # Testcontainers
+│           ├── unit/                               # JUnit 5, Mockito & Controller/Service tests
+│           │   ├── AuthControllerTest.java         # Test API contract cho AuthController
+│           │   ├── AdminControllerTest.java        # Test API contract cho AdminController
+│           │   ├── UserControllerTest.java         # Test API contract cho UserController
+│           │   ├── UserMetricsControllerTest.java  # Test API contract cho UserMetricsController
+│           │   ├── AuthServiceTest.java            # Test nghiệp vụ AuthService
+│           │   ├── AdminServiceTest.java           # Test nghiệp vụ AdminService
+│           │   ├── AuditLogServiceTest.java        # Test nghiệp vụ AuditLogService
+│           │   ├── UserServiceTest.java            # Test nghiệp vụ UserService
+│           │   ├── JwtTokenProviderTest.java       # Test ký và giải mã JWT
+│           │   ├── OutboxEventPublisherTest.java   # Test xuất bản sự kiện Transactional Outbox
+│           │   ├── PingControllerTest.java         # Test chẩn đoán kết nối hạ tầng
+│           │   ├── UserDtoAndMapperTest.java       # Test validation DTO và UserMapper
+│           │   └── AuthServiceSanityTest.java
+│           └── config/
+│               └── SecurityConfigTest.java         # Test JwtDecoder & Blacklist filter
 │
 ├── document/                                       # Tài liệu đặc tả kỹ thuật chi tiết
 │   ├── CB-01_Auth_Service.md                       # Kiến trúc mã nguồn chi tiết
@@ -331,52 +349,226 @@ Thư mục script: `src/main/resources/db/migration/`:
 
 ---
 
-## 9. Danh mục API Contracts & DTO Mapping
+## 9. Danh mục API Contracts & Chi tiết Nghiệp vụ
 
-### 9.1. Public REST APIs (`/api/v1/**`)
+Toàn bộ các phản hồi HTTP thành công (2xx) của `auth-service` đều tuân thủ nghiêm ngặt chuẩn vỏ bọc **`ApiResponse<T>`** hoặc **`PageResponse<T>`** của hệ thống LMS. Các trường hợp lỗi 4xx/5xx được chuẩn hóa theo định dạng **RFC 7807 Problem Details** (`application/problem+json`).
 
-| Phương thức | Đường dẫn Endpoint | Request DTO | Response DTO (2xx) | Quyền truy cập |
+Danh mục API của dịch vụ được phân tách rõ ràng thành 2 phân hệ độc lập:
+1. **Public REST APIs (`/api/v1/**` và `/ping`):** Cung cấp các giao diện xác thực, quản lý profile cá nhân và quản trị hệ thống cho Web/Mobile Client (đi qua API Gateway).
+2. **Internal REST APIs (`/internal/**` và `/actuator/**`):** Cung cấp giao diện trao đổi dữ liệu nội bộ giữa các microservices và phục vụ Gateway/Admin BFF Dashboard (bị chặn truy cập trực tiếp từ Internet).
+
+---
+
+### 9.1. Phần 1: Danh mục Public REST APIs (`/api/v1/**` và `/ping`)
+
+#### Bảng tổng hợp Public APIs:
+
+| Phương thức | Đường dẫn Endpoint | Request DTO | Response Envelope (2xx) | Mã HTTP | Quyền truy cập |
+| :---: | :--- | :--- | :--- | :---: | :--- |
+| `POST` | `/api/v1/auth/register` | `RegisterRequest` | `ApiResponse<RegisterResponse>` | `201 Created` | Public |
+| `POST` | `/api/v1/auth/login` | `LoginRequest` | `ApiResponse<LoginResponse>` | `200 OK` | Public |
+| `POST` | `/api/v1/auth/refresh-token` | `RefreshTokenRequest` | `ApiResponse<TokenResponse>` | `200 OK` | Public (Refresh Token) |
+| `POST` | `/api/v1/auth/logout` | `LogoutRequest` *(tùy chọn)* | `Void` (Không body) | `204 No Content` | Bearer Token |
+| `POST` | `/api/v1/auth/password-reset/request` | `PasswordResetRequest` | `ApiResponse<MessageResponse>` | `202 Accepted` | Public |
+| `POST` | `/api/v1/auth/verify-otp` | `OtpConfirmRequest` | `ApiResponse<MessageResponse>` | `200 OK` | Public |
+| `POST` | `/api/v1/auth/password-reset/confirm` | `PasswordResetConfirmRequest` | `Void` (Không body) | `204 No Content` | Public (Reset Token) |
+| `GET` | `/api/v1/users/me` | — | `ApiResponse<UserResponse>` | `200 OK` | Authenticated |
+| `PATCH`| `/api/v1/users/me` | `UpdateProfileRequest` | `ApiResponse<UserResponse>` | `200 OK` | Authenticated |
+| `POST` | `/api/v1/users/me/change-password` | `ChangePasswordRequest` | `Void` (Không body) | `204 No Content` | Authenticated |
+| `GET` | `/api/v1/admin/users` | Query: `page, size, sort` | `ApiResponse<PageResponse<UserResponse>>` | `200 OK` | `ROLE_ADMIN` |
+| `GET` | `/api/v1/admin/users/{userId}` | Path: `userId` (UUID) | `ApiResponse<UserResponse>` | `200 OK` | `ROLE_ADMIN` |
+| `PUT` | `/api/v1/admin/users/{userId}/roles` | `UpdateUserRolesRequest` | `ApiResponse<UserResponse>` | `200 OK` | `ROLE_ADMIN` |
+| `PATCH`| `/api/v1/admin/users/{userId}/status` | `UpdateUserStatusRequest` | `ApiResponse<UserResponse>` | `200 OK` | `ROLE_ADMIN` |
+| `DELETE`| `/api/v1/admin/users/{userId}` | Path: `userId` (UUID) | `ApiResponse<Void>` | `200 OK` | `ROLE_ADMIN` |
+| `GET` | `/api/v1/admin/audit-logs` | Query: `actor, action, from, to` | `ApiResponse<PageResponse<AuditLogResponse>>` | `200 OK` | `ROLE_ADMIN` |
+| `GET` | `/ping`, `/api/v1/ping` | — | `Map<String, Object>` | `200` / `503` | Public |
+| `GET` | `/api/v1/ping/db`, `/redis`, `/rabbitmq` | — | `Map<String, Object>` | `200` / `503` | Public |
+
+#### Chi tiết tác dụng & nghiệp vụ của từng Public API:
+
+##### 9.1.1. Phân hệ Xác thực & Quản lý Phiên (`/api/v1/auth/**`)
+
+1. **`POST /api/v1/auth/register` (Đăng ký tài khoản):**
+   * **Tác dụng:** Tiếp nhận thông tin đăng ký tài khoản của người học (`ROLE_STUDENT`). Hệ thống thực hiện kiểm tra định dạng email, tính hợp lệ và sự trùng khớp của mật khẩu, sau đó băm mật khẩu bằng BCrypt (`BR-AUTH-03`). Tài khoản được tạo với trạng thái ban đầu là `PENDING_VERIFICATION`. Đồng thời, một sự kiện Outbox `USER_REGISTERED` được ghi nguyên tử vào bảng `outbox_events` để Notification Service gửi email kích hoạt tài khoản.
+   * **Phản hồi:** Trả về HTTP `201 Created` bao bọc trong `ApiResponse<RegisterResponse>` chứa `userId`, `status` và `message: "REGISTRATION_ACCEPTED"`.
+
+2. **`POST /api/v1/auth/login` (Đăng nhập):**
+   * **Tác dụng:** Xác thực người dùng bằng Email và Mật khẩu. Kiểm tra trạng thái tài khoản (chặn đăng nhập nếu `LOCKED` với mã lỗi `ACCOUNT_LOCKED`). Khi xác thực thành công, hệ thống cấp phát cặp Access Token (TTL: 15 phút, chứa claims `sub`, `roles`, `jti`) và Refresh Token ngẫu nhiên (TTL: 7 ngày), lưu chuỗi hash của Refresh Token vào PostgreSQL và ghi nhận thời gian `lastLoginAt`. Tự động ghi nhật ký kiểm toán `LOGIN_SUCCEEDED` hoặc `LOGIN_FAILED`.
+   * **Phản hồi:** Trả về HTTP `200 OK` với `ApiResponse<LoginResponse>` chứa đầy đủ shape token: `accessToken`, `tokenType: "Bearer"`, `expiresIn: 900`, `refreshToken`, `refreshExpiresIn: 604800`, cùng thông tin tóm tắt `user: { id, userId, fullName, roles }`.
+
+3. **`POST /api/v1/auth/refresh-token` (Xoay vòng Token - RTR):**
+   * **Tác dụng:** Cấp phát cặp Access Token và Refresh Token mới khi Access Token cũ hết hạn mà không bắt người dùng đăng nhập lại. Triển khai cơ chế **Refresh Token Rotation (RTR)**: mỗi Refresh Token chỉ được dùng đúng 1 lần. Nếu phát hiện một token đã bị xoay vòng (`ROTATED`) được gửi lại, hệ thống kích hoạt cơ chế **Reuse Detection** lập tức thu hồi toàn bộ phiên trong cùng `family_id` vì lý do nghi ngờ bị đánh cắp token.
+   * **Phản hồi:** Trả về HTTP `200 OK` với `ApiResponse<TokenResponse>`.
+
+4. **`POST /api/v1/auth/logout` (Đăng xuất & Vô hiệu hóa phiên):**
+   * **Tác dụng:** Đăng xuất tài khoản an toàn. Trích xuất mã định danh JTI từ Access Token (qua header `Authorization: Bearer <token>` hoặc body `LogoutRequest`) và lưu vào **Redis Token Blacklist** (`auth:blacklist:jti:{jti}`) với thời gian sống (TTL) bằng chính thời gian còn lại của token; đồng thời đánh dấu thu hồi Refresh Token tương ứng trong PostgreSQL. Nếu chọn `allSessions=true`, toàn bộ Refresh Token của người dùng sẽ bị thu hồi và xóa sạch trên Redis.
+   * **Phản hồi:** Trả về HTTP `204 No Content` không chứa response body.
+
+5. **`POST /api/v1/auth/password-reset/request` (Yêu cầu khôi phục mật khẩu - alias: `/forgot-password`):**
+   * **Tác dụng:** Tiếp nhận yêu cầu đặt lại mật khẩu khi người dùng quên mật khẩu. Nếu email tồn tại trong hệ thống, sinh mã token đặt lại mật khẩu ngẫu nhiên sử dụng 1 lần (TTL: 15 phút), lưu mã hash vào bảng `password_resets` và phát sự kiện Outbox `PASSWORD_RESET_REQUESTED` sang RabbitMQ để Notification Service gửi email chứa đường link xác thực. Bảo đảm nguyên tắc an ninh `BR-AUTH-03`: Tuyệt đối không làm lộ token rõ trong response HTTP để ngăn chặn tấn công đánh cắp phiên.
+   * **Phản hồi:** Trả về HTTP `202 Accepted` với `ApiResponse<MessageResponse>` (`message: "RESET_REQUEST_ACCEPTED"`).
+
+6. **`POST /api/v1/auth/verify-otp` (Xác thực mã OTP):**
+   * **Tác dụng:** Kiểm tra và xác nhận tính hợp lệ của mã số OTP 6 chữ số được lưu phân tán trong Redis đối với luồng đặt lại mật khẩu hai bước hoặc bảo vệ thao tác quan trọng. Áp dụng khóa bi quan `PESSIMISTIC_WRITE` chống tấn công race-condition.
+   * **Phản hồi:** Trả về HTTP `200 OK` với `ApiResponse<MessageResponse>` (`message: "OTP hợp lệ."`).
+
+7. **`POST /api/v1/auth/password-reset/confirm` (Hoàn tất đặt lại mật khẩu - alias: `/reset-password`):**
+   * **Tác dụng:** Tiếp nhận token đặt lại mật khẩu và mật khẩu mới từ người dùng. Kiểm tra tính hợp lệ và thời hạn của token. Khi hợp lệ, mã hóa mật khẩu mới bằng BCrypt, cập nhật vào bảng `users`, đánh dấu token đã sử dụng (`USED`) và thu hồi mọi phiên đăng nhập cũ nhằm bảo vệ tài khoản.
+   * **Phản hồi:** Trả về HTTP `204 No Content`.
+
+##### 9.1.2. Phân hệ Hồ sơ Người dùng (`/api/v1/users/**`)
+
+1. **`GET /api/v1/users/me` (Xem hồ sơ cá nhân):**
+   * **Tác dụng:** Lấy thông tin hồ sơ chi tiết và danh sách quyền hạn hiện tại của chính người dùng đang đăng nhập. Thông tin định danh được trích xuất an toàn từ JWT Claims (`sub`).
+   * **Phản hồi:** Trả về HTTP `200 OK` với `ApiResponse<UserResponse>` chứa `id`, `userId`, `email`, `status`, `fullName`, `bio`, `avatarUrl`, `roles`, `createdAt`, `updatedAt`, `lastLoginAt`.
+
+2. **`PATCH /api/v1/users/me` (Cập nhật hồ sơ cá nhân):**
+   * **Tác dụng:** Cho phép người dùng cập nhật các thông tin hiển thị công khai: Họ và tên (`fullName`), tiểu sử (`bio`), và mã khóa đối tượng ảnh đại diện (`avatarObjectKey` trỏ tới MinIO S3). Không cho phép thay đổi email, mật khẩu hay vai trò tại endpoint này. Tự động ghi nhận audit log `PROFILE_UPDATED`.
+   * **Phản hồi:** Trả về HTTP `200 OK` với `ApiResponse<UserResponse>` chứa thông tin hồ sơ đã cập nhật.
+
+3. **`POST /api/v1/users/me/change-password` (Đổi mật khẩu):**
+   * **Tác dụng:** Cho phép người dùng tự thay đổi mật khẩu khi đang đăng nhập. Yêu cầu nhập mật khẩu hiện tại và mật khẩu mới kèm xác nhận. Hệ thống kiểm tra mật khẩu cũ khớp với BCrypt hash trong CSDL, mã hóa mật khẩu mới, cập nhật CSDL và thu hồi mọi phiên làm việc khác của tài khoản theo chính sách bảo mật `BR-AUTH-01`.
+   * **Phản hồi:** Trả về HTTP `204 No Content`.
+
+##### 9.1.3. Phân hệ Quản trị Viên (`/api/v1/admin/**` - Yêu cầu `ROLE_ADMIN`)
+
+1. **`GET /api/v1/admin/users` (Danh sách người dùng phân trang):**
+   * **Tác dụng:** Cho phép quản trị viên tra cứu danh bạ người dùng toàn hệ thống có hỗ trợ phân trang (`page`, `size`) và sắp xếp (`sort`). Mặc định hiển thị trang 0, kích thước 20 bản ghi/trang, sắp xếp theo thời gian tạo mới nhất (`createdAt,desc`).
+   * **Phản hồi:** Trả về HTTP `200 OK` với `ApiResponse<PageResponse<UserResponse>>` gồm danh sách `content`, số trang, tổng số bản ghi và cờ đánh dấu trang cuối.
+
+2. **`GET /api/v1/admin/users/{userId}` (Chi tiết người dùng):**
+   * **Tác dụng:** Xem toàn bộ thông tin hồ sơ, vai trò và trạng thái của một người dùng bất kỳ theo mã định danh `userId`. Dữ liệu trả về đã được làm sạch (redact) tuyệt đối không chứa mật khẩu băm, token hay secret nội bộ.
+   * **Phản hồi:** Trả về HTTP `200 OK` với `ApiResponse<UserResponse>`.
+
+3. **`PUT /api/v1/admin/users/{userId}/roles` (Phân quyền người dùng):**
+   * **Tác dụng:** Thay đổi và gán lại danh sách vai trò cho người dùng (`ROLE_STUDENT`, `ROLE_INSTRUCTOR`, `ROLE_ADMIN`). Bảo đảm bất biến nghiệp vụ cốt lõi: *Không cho phép hạ hoặc tước bỏ vai trò Admin của tài khoản Quản trị viên cuối cùng trong hệ thống* (`BR-AUTH-04`). Tự động ghi nhật ký kiểm toán `ROLES_REPLACED`.
+   * **Phản hồi:** Trả về HTTP `200 OK` với `ApiResponse<UserResponse>` chứa danh sách vai trò mới của người dùng sau khi cập nhật.
+
+4. **`PATCH /api/v1/admin/users/{userId}/status` (Khóa / Mở khóa tài khoản):**
+   * **Tác dụng:** Chuyển đổi trạng thái hoạt động của tài khoản người dùng (`ACTIVE` sang `LOCKED` hoặc ngược lại). Khi tài khoản bị khóa (`LOCKED`), hệ thống lập tức thu hồi toàn bộ phiên làm việc (Refresh Token) và đưa các Access Token JTI đang lưu thông vào Redis Blacklist nhằm vô hiệu hóa truy cập tức thì. Ghi nhận nhật ký kiểm toán `USER_LOCKED` hoặc `USER_STATUS_UPDATED`.
+   * **Phản hồi:** Trả về HTTP `200 OK` với `ApiResponse<UserResponse>` phản ánh trạng thái tài khoản mới.
+
+5. **`DELETE /api/v1/admin/users/{userId}` (Xóa tài khoản):**
+   * **Tác dụng:** Xóa tài khoản người dùng khỏi hệ thống theo `userId` khi có yêu cầu nghiệp vụ hợp lệ. Ghi nhận kiểm toán `USER_DELETED`.
+   * **Phản hồi:** Trả về HTTP `200 OK` với `ApiResponse<Void>`.
+
+6. **`GET /api/v1/admin/audit-logs` (Tra cứu nhật ký kiểm toán):**
+   * **Tác dụng:** Cung cấp giao diện truy vấn lịch sử hành động bảo mật hệ thống (Audit Logs) dưới dạng chỉ đọc (Read-only, không có API sửa/xóa). Hỗ trợ phân trang và bộ lọc linh hoạt theo `actorUserId`, `targetUserId`, hành vi (`action`), loại tài nguyên (`resourceType`) và khoảng thời gian (`from`, `to`).
+   * **Phản hồi:** Trả về HTTP `200 OK` với `ApiResponse<PageResponse<AuditLogResponse>>`.
+
+##### 9.1.4. Phân hệ Chẩn đoán & Sức khỏe Dịch vụ (`/ping`, `/api/v1/ping/**`)
+
+1. **`GET /ping`, `/api/v1/ping` (Kiểm tra sức khỏe tổng hợp):**
+   * **Tác dụng:** Chẩn đoán nhanh trạng thái hoạt động của `auth-service` và toàn bộ kết nối tới hạ tầng phụ thuộc: CSDL PostgreSQL (`auth_db`), Redis Cache/Blacklist và RabbitMQ Broker.
+   * **Phản hồi:** Trả về HTTP `200 OK` nếu hệ thống ở trạng thái `UP` hoặc `DEGRADED`; trả về HTTP `503 Service Unavailable` nếu CSDL cốt lõi bị gián đoạn (`DOWN`).
+2. **`GET /api/v1/ping/db`, `/redis`, `/rabbitmq` (Kiểm tra riêng biệt từng thành phần):**
+   * **Tác dụng:** Thăm dò độc lập độ trễ và khả năng kết nối tới từng dịch vụ hạ tầng riêng rẽ phục vụ quản trị và xử lý sự cố.
+
+---
+
+### 9.2. Phần 2: Danh mục Internal REST APIs (`/internal/**` và `/actuator/**`)
+
+Các endpoint thuộc phân hệ này được thiết kế dành riêng cho giao tiếp nội bộ giữa các microservices trong hệ sinh thái LMS hoặc Gateway/Admin BFF Dashboard. Các endpoint này bị chặn truy cập từ Internet công cộng qua API Gateway.
+
+#### Bảng tổng hợp Internal APIs:
+
+| Phương thức | Đường dẫn Endpoint | Response DTO | Caller chính | Timeout / Fallback |
 | :---: | :--- | :--- | :--- | :--- |
-| `GET` | `/ping`, `/api/v1/ping` | — | `Map<String, Object>` (200/503) | Public |
-| `GET` | `/api/v1/ping/db` | — | `Map<String, Object>` (200/503) | Public |
-| `GET` | `/api/v1/ping/redis` | — | `Map<String, Object>` (200/503) | Public |
-| `GET` | `/api/v1/ping/rabbitmq` | — | `Map<String, Object>` (200/503) | Public |
-| `POST` | `/api/v1/auth/register` | `RegisterRequest` | `RegisterResponse` (201) | Public |
-| `POST` | `/api/v1/auth/login` | `LoginRequest` | `TokenResponse` (200) | Public |
-| `POST` | `/api/v1/auth/refresh-token` | `RefreshTokenRequest` | `TokenResponse` (200) | Public |
-| `POST` | `/api/v1/auth/logout` | `LogoutRequest` | — (204) | Bearer Token |
-| `POST` | `/api/v1/auth/password-reset/request` | `PasswordResetRequest` | `MessageResponse` (202) | Public |
-| `POST` | `/api/v1/auth/password-reset/confirm` | `PasswordResetConfirmRequest` | — (204) | Public |
-| `GET` | `/api/v1/users/me` | — | `UserResponse` (200) | Authenticated |
-| `PATCH`| `/api/v1/users/me` | `UpdateProfileRequest` | `UserResponse` (200) | Authenticated |
-| `POST` | `/api/v1/users/me/change-password` | `ChangePasswordRequest` | — (204) | Authenticated |
-| `GET` | `/api/v1/admin/users` | Query: `page, size, q, status, role` | `PageResponse<UserResponse>` | `ROLE_ADMIN` |
-| `GET` | `/api/v1/admin/users/{userId}` | Path: `userId` | `UserResponse` (200) | `ROLE_ADMIN` |
-| `PATCH`| `/api/v1/admin/users/{userId}/status` | `UpdateUserStatusRequest` | `UserResponse` (200) | `ROLE_ADMIN` |
-| `PUT` | `/api/v1/admin/users/{userId}/roles` | `UpdateUserRolesRequest` | `UserResponse` (200) | `ROLE_ADMIN` |
-| `GET` | `/api/v1/admin/audit-logs` | Query: `actorUserId, action, from, to` | `PageResponse<AuditLogResponse>` | `ROLE_ADMIN` |
+| `GET` | `/internal/users/metrics` | `ApiResponse<UserMetricsResponse>` | Gateway / Admin BFF Dashboard | 2 giây; BFF trả về `stale/unknown` khi sự cố |
+| `GET` | `/internal/users/{userId}` | `ApiResponse<UserResponse>` | Microservices nội bộ (Course, Enrollment...) | 1 giây; Circuit Breaker fallback |
+| `GET` | `/actuator/health` | `Map<String, Object>` | Docker / K8s / Consul / Gateway | 1 giây; Đánh dấu trạng thái `UP` hoặc `DOWN` |
+| `GET` | `/actuator/prometheus` | Prometheus Plaintext | Prometheus Scraper Agent | Không public ra ngoài |
 
-### 9.2. Internal REST APIs (`/internal/**`)
+#### Chi tiết tác dụng & nghiệp vụ vận hành của từng Internal API:
 
-Dành riêng cho giao tiếp nội bộ giữa các microservices qua OpenFeign hoặc BFF Admin Dashboard:
+##### 9.2.1. Phân hệ RPC & Thống kê Người dùng Nội bộ (`/internal/users/**`)
 
-| Phương thức | Đường dẫn Endpoint | Response DTO | Mô tả |
-| :---: | :--- | :--- | :--- |
-| `GET` | `/internal/users/metrics` | `UserMetricsResponse` | Tổng hợp số liệu: `total`, `active`, `pendingVerification`, `locked`, `byRole`, `asOf` |
+1. **`GET /internal/users/metrics` (Thống kê số liệu người dùng - alias: `/api/internal/users/metrics`):**
+   * **Tác dụng:** Cung cấp bức tranh tổng thể về số liệu người dùng phục vụ hiển thị trên Admin Console Dashboard (`UC-ADM-07`, `DES-SRV-01 §5.2`). Dữ liệu tính toán theo thời gian thực bao gồm:
+     - `total`: Tổng số lượng tài khoản trong toàn hệ thống.
+     - `active`: Số lượng tài khoản đang hoạt động bình thường.
+     - `pendingVerification`: Số lượng tài khoản mới đăng ký đang chờ kích hoạt email.
+     - `locked`: Số lượng tài khoản đang bị tạm khóa an ninh.
+     - `byRole`: Cơ cấu số lượng người dùng theo từng vai trò (`ROLE_STUDENT`, `ROLE_INSTRUCTOR`, `ROLE_ADMIN`).
+     - `newUsers`: Số lượng người dùng đăng ký mới trong vòng 24 giờ qua.
+     - `period`: Khoảng thời gian thống kê (`from` - `to`).
+     - `asOf`: Dấu thời gian chính xác khi trích xuất số liệu.
+   * **Đặc tả vận hành:** Endpoint xử lý nhanh với timeout 2 giây. Admin BFF có thể cache Redis ngắn hạn (30-60s) để giảm tải cho DB.
 
-### 9.3. Chuẩn phản hồi lỗi (RFC 7807 Problem Details)
+2. **`GET /internal/users/{userId}` (Truy vấn thông tin người dùng liên dịch vụ):**
+   * **Tác dụng:** Cung cấp thông tin danh tính (họ tên, email, ảnh đại diện, vai trò) của người dùng cho các vi dịch vụ khác trong kiến trúc vi dịch vụ (như `course-service` cần hiển thị thông tin Giảng viên, `enrollment-service` cần xác thực Học viên, hoặc `community-service` hiển thị tác giả bài viết) thông qua Spring Cloud OpenFeign client.
+   * **Đặc tả vận hành:** Endpoint trả về dữ liệu nhanh, áp dụng mẫu thiết kế Fail-Closed và Resilience4j Circuit Breaker để bảo vệ dịch vụ.
 
-Khi phát sinh lỗi xác thực hoặc vi phạm quy tắc nghiệp vụ, API trả về cấu trúc lỗi tiêu chuẩn với Content-Type `application/problem+json`:
+##### 9.2.2. Phân hệ Giám sát & Quản lý Vận hành (`/actuator/**`)
+
+1. **`GET /actuator/health` (Health & Readiness Probe):**
+   * **Tác dụng:** Cung cấp thông tin về tính sẵn sàng và sức khỏe kỹ thuật của ứng dụng Spring Boot. Được sử dụng bởi Kubernetes Liveness/Readiness Probes, Docker Healthcheck, hoặc Consul Service Discovery để tự động điều phối traffic hoặc khởi động lại container khi gặp sự cố.
+   * **Phản hồi:** Trả về `{"status": "UP"}` khi ứng dụng sẵn sàng phục vụ.
+
+2. **`GET /actuator/prometheus` (Prometheus Metrics Scrape):**
+   * **Tác dụng:** Xuất bản các chỉ số giám sát kỹ thuật chuyên sâu theo định dạng chuẩn OpenMetrics / Prometheus. Bao gồm số liệu đo đạc tài nguyên JVM (Heap, Non-Heap, GC pauses), số lượng Virtual Threads đang hoạt động, connection pool HikariCP của PostgreSQL, độ trễ các HTTP request và số lượng tin nhắn AMQP xuất bản. Phục vụ hệ thống Prometheus cào dữ liệu định kỳ và hiển thị Dashboard trên Grafana.
+
+---
+
+### 9.3. Quy chuẩn Vỏ bọc Phản hồi (Response Envelopes)
+
+Nhằm đảm bảo tính nhất quán trên toàn bộ nền tảng LMS, mọi phản hồi thành công (2xx) đều được gói trong cấu trúc chuẩn:
+
+#### 1. Vỏ bọc đơn lẻ (`ApiResponse<T>`):
+```json
+{
+  "success": true,
+  "message": "Thành công",
+  "data": {
+    "userId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+    "email": "student@example.com",
+    "fullName": "Nguyen Van A",
+    "status": "ACTIVE",
+    "roles": ["ROLE_STUDENT"]
+  },
+  "timestamp": "2026-11-13T02:00:00Z"
+}
+```
+
+#### 2. Vỏ bọc danh sách phân trang (`PageResponse<T>`):
+```json
+{
+  "success": true,
+  "message": "Thành công",
+  "data": {
+    "content": [
+      {
+        "userId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+        "email": "student@example.com",
+        "fullName": "Nguyen Van A",
+        "roles": ["ROLE_STUDENT"]
+      }
+    ],
+    "page": 0,
+    "size": 20,
+    "totalElements": 1,
+    "totalPages": 1,
+    "last": true
+  },
+  "timestamp": "2026-11-13T02:00:00Z"
+}
+```
+
+---
+
+### 9.4. Chuẩn phản hồi lỗi (RFC 7807 Problem Details)
+
+Mọi phản hồi lỗi `4xx` và `5xx` đều được đóng gói theo tiêu chuẩn **RFC 7807 Problem Details** với `Content-Type: application/problem+json`, che giấu hoàn toàn Stack Trace để bảo đảm an toàn hệ thống:
 
 ```json
 {
-  "type": "https://api.lms.com/errors/invalid-credentials",
+  "type": "https://api.lms.com/errors/INVALID_CREDENTIALS",
   "title": "Authentication failed",
   "status": 401,
-  "detail": "Thông tin xác thực không hợp lệ.",
+  "detail": "Email hoặc mật khẩu không chính xác.",
   "instance": "/api/v1/auth/login",
   "code": "INVALID_CREDENTIALS",
-  "timestamp": "2026-09-30T10:00:00Z",
+  "timestamp": "2026-11-13T02:00:00Z",
   "correlationId": "8f7e6d5c-4b3a-2109-8765-43210fedcba9",
   "invalidParams": []
 }

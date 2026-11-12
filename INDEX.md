@@ -168,16 +168,39 @@ src/main/java/com/lms/auth/
 
 ## 6. Hợp đồng REST API & Ma trận Xử lý Ngoại lệ {#api-contracts}
 
-### 6.1. Danh mục Endpoints Hoạt động
+### 6.1. Danh mục Public REST APIs (`/api/v1/**` và `/ping`)
 
 | Method | Endpoint | Quyền hạn | Mô tả | Mã thành công | Lỗi có thể trả về |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`GET`** | `/ping` / `/api/v1/ping` | `PermitAll` | Kiểm tra kết nối DB, Redis, RabbitMQ | `200 OK` | `503 Service Unavailable` |
-| **`POST`**| `/api/v1/auth/register` | `PermitAll` | Đăng ký tài khoản người dùng mới | `201 Created` | `400 Validation`, `409 Conflict` |
-| **`POST`**| `/api/v1/auth/login` | `PermitAll` | Đăng nhập tài khoản bằng Email & Mật khẩu | `200 OK` | `400 Validation`, `401 Unauthorized`, `405 Method Not Allowed` |
-| **`GET`** | `/actuator/health` | `PermitAll` | Spring Boot Actuator Health Check | `200 OK` | `503 Service Unavailable` |
+| **`GET`** | `/ping`, `/api/v1/ping` | `PermitAll` | Kiểm tra toàn diện kết nối PostgreSQL, Redis, RabbitMQ | `200 OK` | `503 Service Unavailable` |
+| **`GET`** | `/api/v1/ping/db`, `/redis`, `/rabbitmq` | `PermitAll` | Kiểm tra riêng biệt từng thành phần phụ thuộc | `200 OK` | `503 Service Unavailable` |
+| **`POST`**| `/api/v1/auth/register` | `PermitAll` | Đăng ký tài khoản mới (`PENDING_VERIFICATION`), phát outbox event | `201 Created` | `400 Validation`, `409 Conflict` |
+| **`POST`**| `/api/v1/auth/login` | `PermitAll` | Đăng nhập bằng Email/Password, cấp Access & Refresh Token | `200 OK` | `400 Validation`, `401 Unauthorized`, `403 Locked` |
+| **`POST`**| `/api/v1/auth/refresh-token` | `PermitAll` | Xoay vòng Refresh Token Rotation (RTR), phát hiện reuse token | `200 OK` | `401 Unauthorized` |
+| **`POST`**| `/api/v1/auth/logout` | `Bearer Token` | Thu hồi session, đưa Access Token JTI vào Redis Blacklist | `204 No Content`| `401 Unauthorized` |
+| **`POST`**| `/api/v1/auth/password-reset/request` | `PermitAll` | Tiếp nhận quên mật khẩu, sinh reset token (TTL 15p), phát event outbox | `202 Accepted` | `400 Validation` |
+| **`POST`**| `/api/v1/auth/verify-otp` | `PermitAll` | Xác thực OTP 6 số lưu trong Redis cho luồng phục hồi tài khoản | `200 OK` | `400 Validation`, `401 Unauthorized` |
+| **`POST`**| `/api/v1/auth/password-reset/confirm` | `PermitAll` | Đặt mật khẩu mới bằng reset token hợp lệ | `204 No Content`| `400 Validation`, `422 Unprocessable` |
+| **`GET`** | `/api/v1/users/me` | `Authenticated` | Xem thông tin hồ sơ và roles của chính người dùng hiện tại | `200 OK` | `401 Unauthorized` |
+| **`PATCH`**| `/api/v1/users/me` | `Authenticated` | Cập nhật hồ sơ cá nhân (fullName, bio, avatarObjectKey) | `200 OK` | `400 Validation`, `401 Unauthorized` |
+| **`POST`**| `/api/v1/users/me/change-password` | `Authenticated` | Đổi mật khẩu cá nhân từ JWT Subject, revoke các phiên khác | `204 No Content`| `400 Validation`, `401 Unauthorized` |
+| **`GET`** | `/api/v1/admin/users` | `ROLE_ADMIN` | Tra cứu danh sách người dùng có phân trang (`PageResponse`) | `200 OK` | `403 Forbidden` |
+| **`GET`** | `/api/v1/admin/users/{userId}` | `ROLE_ADMIN` | Xem chi tiết thông tin người dùng theo userId (đã redact) | `200 OK` | `403 Forbidden`, `404 Not Found` |
+| **`PUT`** | `/api/v1/admin/users/{userId}/roles` | `ROLE_ADMIN` | Phân quyền vai trò mới cho người dùng, ghi nhận audit log | `200 OK` | `403 Forbidden`, `404 Not Found` |
+| **`PATCH`**| `/api/v1/admin/users/{userId}/status` | `ROLE_ADMIN` | Khóa hoặc mở khóa tài khoản người dùng (`ACTIVE`/`LOCKED`) | `200 OK` | `403 Forbidden`, `404 Not Found` |
+| **`DELETE`**| `/api/v1/admin/users/{userId}` | `ROLE_ADMIN` | Xóa tài khoản người dùng, ghi nhận kiểm toán `USER_DELETED` | `200 OK` | `403 Forbidden`, `404 Not Found` |
+| **`GET`** | `/api/v1/admin/audit-logs` | `ROLE_ADMIN` | Tra cứu nhật ký kiểm toán phân trang và lọc động đa tiêu chí | `200 OK` | `403 Forbidden` |
 
-### 6.2. Quy chuẩn Mã lỗi Phản hồi (RFC 7807)
+### 6.2. Danh mục Internal REST APIs (`/internal/**`, `/actuator/**`)
+
+| Method | Endpoint | Quyền hạn | Mô tả | Mã thành công | Lỗi có thể trả về |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`GET`** | `/internal/users/metrics` | `Internal/BFF` | Thống kê số lượng user (total, active, pending, locked, byRole, newUsers) | `200 OK` | `500 Internal Error` |
+| **`GET`** | `/internal/users/{userId}` | `Internal/RPC` | Lấy thông tin user phục vụ các service khác (Course, Enrollment...) | `200 OK` | `404 Not Found` |
+| **`GET`** | `/actuator/health` | `PermitAll` | Spring Boot Actuator Health & Readiness Check | `200 OK` | `503 Service Unavailable` |
+| **`GET`** | `/actuator/prometheus` | `Internal` | Prometheus metrics scrape endpoint phục vụ giám sát kỹ thuật | `200 OK` | `500 Internal Error` |
+
+### 6.3. Quy chuẩn Mã lỗi Phản hồi (RFC 7807)
 
 Tất cả các lỗi trả về đều có định dạng chuẩn:
 
