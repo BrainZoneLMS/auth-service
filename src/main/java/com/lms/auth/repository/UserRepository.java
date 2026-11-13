@@ -8,6 +8,7 @@ import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -34,7 +35,7 @@ import java.util.UUID;
     Bạn cũng có thể định nghĩa các phương thức tùy chỉnh bằng cách sử dụng @Query hoặc các từ khóa truy vấn của Spring Data JPA.    
 */
 @Repository 
-public interface UserRepository extends JpaRepository<User, UUID> {
+public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificationExecutor<User> {
 
     //Kiểm tra sự tồn tại của người dùng theo email (email là duy nhất trong bảng users) - đăng ký
     boolean existsByEmail(String email);

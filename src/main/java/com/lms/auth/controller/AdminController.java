@@ -13,11 +13,13 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.lms.auth.dto.request.UpdateUserRolesRequest;
 import com.lms.auth.dto.request.UpdateUserStatusRequest;
 import com.lms.auth.dto.response.UserResponse;
+import com.lms.auth.entity.User;
 import com.lms.auth.service.AdminService;
 import com.lms.auth.service.UserService;
 import com.lms.common.dto.api.ApiResponse;
@@ -37,11 +39,14 @@ public class AdminController {
     private final AdminService adminService;
     private final UserService userService;
 
-    // 1. Load danh sách người dùng có phân trang
+    // 1. Load danh sách người dùng có phân trang và bộ lọc động (q, status, role)
     @GetMapping("/users")
     public ApiResponse<PageResponse<UserResponse>> listUsers(
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) User.UserStatus status,
+            @RequestParam(required = false) String role,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        PageResponse<UserResponse> response = userService.listUsers(pageable);
+        PageResponse<UserResponse> response = userService.searchUsers(q, status, role, pageable);
         return ApiResponse.ok(response);
     }
 

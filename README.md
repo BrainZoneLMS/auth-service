@@ -432,8 +432,12 @@ Danh mục API của dịch vụ được phân tách rõ ràng thành 2 phân h
 
 ##### 9.1.3. Phân hệ Quản trị Viên (`/api/v1/admin/**` - Yêu cầu `ROLE_ADMIN`)
 
-1. **`GET /api/v1/admin/users` (Danh sách người dùng phân trang):**
-   * **Tác dụng:** Cho phép quản trị viên tra cứu danh bạ người dùng toàn hệ thống có hỗ trợ phân trang (`page`, `size`) và sắp xếp (`sort`). Mặc định hiển thị trang 0, kích thước 20 bản ghi/trang, sắp xếp theo thời gian tạo mới nhất (`createdAt,desc`).
+1. **`GET /api/v1/admin/users` (Danh sách người dùng phân trang & Bộ lọc động):**
+   * **Tác dụng:** Cho phép quản trị viên tra cứu danh bạ người dùng toàn hệ thống có hỗ trợ phân trang (`page`, `size` tối đa 100), sắp xếp (`sort`) và **bộ lọc động đa tiêu chí** gồm:
+     * `q` (String): Tìm kiếm từ khóa theo địa chỉ email hoặc họ tên (`fullName` trong hồ sơ).
+     * `status` (Enum): Lọc theo trạng thái tài khoản (`PENDING_VERIFICATION`, `ACTIVE`, `LOCKED`).
+     * `role` (String): Lọc theo vai trò người dùng (`ROLE_STUDENT`, `ROLE_INSTRUCTOR`, `ROLE_ADMIN` hoặc `STUDENT`, `INSTRUCTOR`, `ADMIN`).
+     * Mặc định hiển thị trang 0, kích thước 20 bản ghi/trang, sắp xếp theo thời gian tạo mới nhất (`createdAt,desc`). Tự động tải kèm thông tin `fullName`, `bio`, `avatarUrl` từ hồ sơ người dùng.
    * **Phản hồi:** Trả về HTTP `200 OK` với `ApiResponse<PageResponse<UserResponse>>` gồm danh sách `content`, số trang, tổng số bản ghi và cờ đánh dấu trang cuối.
 
 2. **`GET /api/v1/admin/users/{userId}` (Chi tiết người dùng):**

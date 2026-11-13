@@ -52,14 +52,30 @@ class AdminControllerTest {
                 .build();
         PageResponse<UserResponse> pageResult = PageResponse.of(List.of(userResponse), 0, 20, 1);
 
-        when(userService.listUsers(any(Pageable.class))).thenReturn(pageResult);
+        when(userService.searchUsers(any(), any(), any(), any(Pageable.class))).thenReturn(pageResult);
 
-        ApiResponse<PageResponse<UserResponse>> response = adminController.listUsers(pageable);
+        ApiResponse<PageResponse<UserResponse>> response = adminController.listUsers(null, null, null, pageable);
 
         assertNotNull(response);
         assertTrue(response.isSuccess());
         assertEquals(1, response.getData().getTotalElements());
         assertEquals(1, response.getData().getContent().size());
+    }
+
+    @Test
+    @DisplayName("listUsers - truyền đầy đủ bộ lọc q, status, role xuống UserService")
+    void listUsers_WithFilters_PassesFiltersToService() {
+        Pageable pageable = PageRequest.of(0, 20);
+        PageResponse<UserResponse> pageResult = PageResponse.of(List.of(), 0, 20, 0);
+
+        when(userService.searchUsers(eq("john"), eq(User.UserStatus.ACTIVE), eq("ROLE_STUDENT"), any(Pageable.class)))
+                .thenReturn(pageResult);
+
+        ApiResponse<PageResponse<UserResponse>> response = adminController.listUsers("john", User.UserStatus.ACTIVE, "ROLE_STUDENT", pageable);
+
+        assertNotNull(response);
+        assertTrue(response.isSuccess());
+        verify(userService).searchUsers(eq("john"), eq(User.UserStatus.ACTIVE), eq("ROLE_STUDENT"), any(Pageable.class));
     }
 
     @Test

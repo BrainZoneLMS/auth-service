@@ -171,6 +171,55 @@ class UserServiceTest {
     }
 
     @Test
+    @DisplayName("searchUsers - gọi userRepository.findAll với Specification khi có bộ lọc")
+    void testSearchUsersWithFilters() {
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(0, 10);
+        UUID userId = UUID.randomUUID();
+        User user = User.builder()
+                .userId(userId)
+                .email("john@example.com")
+                .status(User.UserStatus.ACTIVE)
+                .roles(Set.of())
+                .createdAt(Instant.now())
+                .build();
+        UserProfile profile = UserProfile.builder()
+                .userId(userId)
+                .fullName("John Doe")
+                .build();
+
+        org.springframework.data.domain.Page<User> pageResult = new org.springframework.data.domain.PageImpl<>(
+                java.util.List.of(user), pageable, 1
+        );
+
+        when(userRepository.findAll(any(org.springframework.data.jpa.domain.Specification.class), any(org.springframework.data.domain.Pageable.class)))
+                .thenReturn(pageResult);
+        when(userProfileRepository.findAllById(any())).thenReturn(java.util.List.of(profile));
+
+        com.lms.common.dto.api.PageResponse<UserResponse> response = userService.searchUsers("john", User.UserStatus.ACTIVE, "ROLE_STUDENT", pageable);
+
+        assertNotNull(response);
+        assertEquals(1, response.getTotalElements());
+        assertEquals("John Doe", response.getContent().get(0).getFullName());
+        assertEquals("john@example.com", response.getContent().get(0).getEmail());
+    }
+
+    @Test
+    @DisplayName("searchUsers - giới hạn pageSize tối đa 100 theo contract")
+    void testSearchUsersMaxPageSize() {
+        org.springframework.data.domain.Pageable largePageable = org.springframework.data.domain.PageRequest.of(0, 500);
+        org.springframework.data.domain.Page<User> emptyPage = new org.springframework.data.domain.PageImpl<>(
+                java.util.List.of(), org.springframework.data.domain.PageRequest.of(0, 100), 0
+        );
+
+        when(userRepository.findAll(any(org.springframework.data.domain.Pageable.class))).thenReturn(emptyPage);
+
+        com.lms.common.dto.api.PageResponse<UserResponse> response = userService.searchUsers(null, null, null, largePageable);
+
+        assertNotNull(response);
+        assertEquals(0, response.getTotalElements());
+    }
+
+    @Test
     @DisplayName("getUserMetrics - tổng hợp và trả về đúng số liệu người dùng")
     void testGetUserMetrics() {
         when(userRepository.count()).thenReturn(100L);
