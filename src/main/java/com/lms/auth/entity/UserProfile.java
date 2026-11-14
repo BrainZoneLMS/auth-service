@@ -42,6 +42,9 @@ public class UserProfile {
     @Column(name = "bio", length = 500)
     private String bio;
 
+    @Column(name = "phone_number", length = 20)
+    private String phoneNumber;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default
     private Instant createdAt = Instant.now();

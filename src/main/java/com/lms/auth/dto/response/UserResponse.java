@@ -30,6 +30,10 @@ public class UserResponse {
 
     private String fullName;
 
+    private String userName;
+
+    private String phoneNumber;
+
     private String bio;
 
     private String avatarUrl;
@@ -50,6 +54,10 @@ public class UserResponse {
     @JsonProperty("id")
     public void setId(UUID id) {
         this.userId = id;
+    }
+
+    public String getUserName() {
+        return userName != null ? userName : fullName;
     }
 
     public static UserResponse from(User user) {

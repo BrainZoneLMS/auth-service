@@ -18,9 +18,15 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class RegisterRequest {
 
+    @Size(max = 150, message = "Tên người dùng không được vượt quá 150 ký tự")
+    private String userName;
+
     @NotBlank(message = "Họ và tên không được để trống")
     @Size(max = 150, message = "Họ và tên không được vượt quá 150 ký tự")
     private String fullName;
+
+    @Size(max = 20, message = "Số điện thoại không được vượt quá 20 ký tự")
+    private String phoneNumber;
 
     @NotBlank(message = "Email không được để trống")
     @Email(message = "Email không đúng định dạng")
@@ -33,4 +39,15 @@ public class RegisterRequest {
 
     @NotBlank(message = "Xác nhận mật khẩu không được để trống")
     private String confirmPassword;
+
+    public void setUserName(String userName) {
+        this.userName = userName;
+        if (this.fullName == null || this.fullName.isBlank()) {
+            this.fullName = userName;
+        }
+    }
+
+    public String getUserName() {
+        return userName != null ? userName : fullName;
+    }
 }

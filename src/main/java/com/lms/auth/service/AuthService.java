@@ -99,13 +99,23 @@ public class AuthService {
         User savedUser = userRepository.save(user);
 
         // 6. Tạo UserProfile
+        String displayName = "new_user";
+        if (request.getUserName() != null && !request.getUserName().isBlank()) {
+            displayName = request.getUserName().trim();
+        } else if (request.getFullName() != null && !request.getFullName().isBlank()) {
+            displayName = request.getFullName().trim();
+        }
+
         UserProfile userProfile = new UserProfile();
         userProfile.setUserId(user.getUserId());
-        userProfile.setFullName("new_user");
+        userProfile.setFullName(displayName);
+        if (request.getPhoneNumber() != null && !request.getPhoneNumber().isBlank()) {
+            userProfile.setPhoneNumber(request.getPhoneNumber().trim());
+        }
         userProfileRepository.save(userProfile);
 
         // 7. Ghi nhận sự kiện Outbox (RabbitMQ) và nhật ký kiểm toán (Audit Log)
-        recordUserRegisteredOutboxAndAudit(savedUser, studentRole.getCode());
+        recordUserRegisteredOutboxAndAudit(savedUser, studentRole.getCode(), displayName);
 
         // 8. Trả về thông tin kết quả đăng ký
         return RegisterResponse.from(savedUser);
@@ -441,12 +451,13 @@ public class AuthService {
 
     /*------------- HÀM TIỆN ÍCH GHI NHẬT KÝ KIỂM TOÁN VÀ OUTBOX EVENT --------------*/
     // 1. Ghi nhận Outbox Event USER_REGISTERED sang RabbitMQ và ghi Audit Log khi đăng ký tài khoản.
-    private void recordUserRegisteredOutboxAndAudit(User user, String defaultRole) {
+    private void recordUserRegisteredOutboxAndAudit(User user, String defaultRole, String fullName) {
+        String profileName = (fullName != null && !fullName.isBlank()) ? fullName : "new_user";
         if (outboxEventPublisher != null) {
             Map<String, Object> payload = Map.of(
                     "userId", user.getUserId().toString(),
                     "email", user.getEmail(),
-                    "fullName", "new_user",
+                    "fullName", profileName,
                     "defaultRole", defaultRole,
                     "status", user.getStatus().name(),
                     "activationRequired", true
@@ -457,6 +468,7 @@ public class AuthService {
         if (auditLogService != null) {
             Map<String, Object> metadata = Map.of(
                     "email", user.getEmail(),
+                    "fullName", profileName,
                     "role", defaultRole,
                     "status", user.getStatus().name()
             );

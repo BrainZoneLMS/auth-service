@@ -181,16 +181,21 @@ public class UserService {
 
     // 3. Cập nhật profile
     @Transactional(readOnly = false)
-    public void updateProfile(UUID userId, String fullName, String avatar, String bio) {
-        if (fullName == null && avatar == null && bio == null) {
+    public void updateProfile(UUID userId, String fullName, String avatar, String bio, String phoneNumber) {
+        if (fullName == null && avatar == null && bio == null && phoneNumber == null) {
             throw new IllegalArgumentException("No profile information provided for update");
         }
 
-        int updated = userProfileRepository.updateProfile(userId, fullName, avatar, bio);
+        int updated = userProfileRepository.updateProfile(userId, fullName, avatar, bio, phoneNumber);
 
         if (updated == 0) {
             throw new IllegalArgumentException("User profile not found");
         }
+    }
+
+    @Transactional(readOnly = false)
+    public void updateProfile(UUID userId, String fullName, String avatar, String bio) {
+        updateProfile(userId, fullName, avatar, bio, null);
     }
 
     // Giữ alias tương thích nếu còn tham chiếu cũ

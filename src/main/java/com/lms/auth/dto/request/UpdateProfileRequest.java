@@ -19,9 +19,26 @@ public class UpdateProfileRequest {
     @Size(max = 150, message = "Họ và tên không được vượt quá 150 ký tự")
     private String fullName;
 
+    @Size(max = 150, message = "Tên người dùng không được vượt quá 150 ký tự")
+    private String userName;
+
     @Size(max = 500, message = "Tiểu sử không được vượt quá 500 ký tự")
     private String bio;
 
     @Size(max = 500, message = "Khóa đối tượng avatar không được vượt quá 500 ký tự")
     private String avatarObjectKey;
+
+    @Size(max = 20, message = "Số điện thoại không được vượt quá 20 ký tự")
+    private String phoneNumber;
+
+    public void setUserName(String userName) {
+        this.userName = userName;
+        if (this.fullName == null || this.fullName.isBlank()) {
+            this.fullName = userName;
+        }
+    }
+
+    public String getUserName() {
+        return userName != null ? userName : fullName;
+    }
 }

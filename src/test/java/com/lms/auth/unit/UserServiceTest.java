@@ -116,12 +116,24 @@ class UserServiceTest {
     @DisplayName("updateProfile - thành công khi repository cập nhật được ít nhất 1 dòng")
     void testUpdateProfileSuccess() {
         UUID userId = UUID.randomUUID();
-        when(userProfileRepository.updateProfile(eq(userId), eq("New Name"), eq("new/avatar.png"), eq("New Bio")))
+        when(userProfileRepository.updateProfile(eq(userId), eq("New Name"), eq("new/avatar.png"), eq("New Bio"), org.mockito.ArgumentMatchers.isNull()))
                 .thenReturn(1);
 
         userService.updateProfile(userId, "New Name", "new/avatar.png", "New Bio");
 
-        verify(userProfileRepository).updateProfile(userId, "New Name", "new/avatar.png", "New Bio");
+        verify(userProfileRepository).updateProfile(userId, "New Name", "new/avatar.png", "New Bio", null);
+    }
+
+    @Test
+    @DisplayName("updateProfile - thành công khi cập nhật kèm số điện thoại")
+    void testUpdateProfileWithPhoneNumberSuccess() {
+        UUID userId = UUID.randomUUID();
+        when(userProfileRepository.updateProfile(eq(userId), eq("New Name"), eq("new/avatar.png"), eq("New Bio"), eq("0912345678")))
+                .thenReturn(1);
+
+        userService.updateProfile(userId, "New Name", "new/avatar.png", "New Bio", "0912345678");
+
+        verify(userProfileRepository).updateProfile(userId, "New Name", "new/avatar.png", "New Bio", "0912345678");
     }
 
     @Test
@@ -129,7 +141,7 @@ class UserServiceTest {
     void testUpdateProfileAllNull() {
         UUID userId = UUID.randomUUID();
         assertThrows(IllegalArgumentException.class, () ->
-                userService.updateProfile(userId, null, null, null)
+                userService.updateProfile(userId, null, null, null, null)
         );
     }
 
@@ -137,10 +149,10 @@ class UserServiceTest {
     @DisplayName("updateProfile - ném IllegalArgumentException khi user profile không tìm thấy")
     void testUpdateProfileNotFound() {
         UUID userId = UUID.randomUUID();
-        when(userProfileRepository.updateProfile(any(), any(), any(), any())).thenReturn(0);
+        when(userProfileRepository.updateProfile(any(), any(), any(), any(), any())).thenReturn(0);
 
         assertThrows(IllegalArgumentException.class, () ->
-                userService.updateProfile(userId, "Name", null, null)
+                userService.updateProfile(userId, "Name", null, null, null)
         );
     }
 

@@ -12,6 +12,7 @@ import com.lms.auth.entity.PasswordReset;
 import com.lms.auth.entity.RefreshToken;
 import com.lms.auth.entity.Role;
 import com.lms.auth.entity.User;
+import com.lms.auth.entity.UserProfile;
 import com.lms.auth.exception.EmailAlreadyExistsException;
 import com.lms.auth.exception.InvalidCredentialsException;
 import com.lms.auth.exception.PasswordMismatchException;
@@ -251,6 +252,48 @@ class AuthServiceTest {
         verify(passwordEncoder).encode("Password123@");
         verify(roleRepository).findByCode("ROLE_STUDENT");
         verify(userRepository).save(any(User.class));
+
+        ArgumentCaptor<UserProfile> profileCaptor = ArgumentCaptor.forClass(UserProfile.class);
+        verify(userProfileRepository).save(profileCaptor.capture());
+        assertEquals("Nguyen Van A", profileCaptor.getValue().getFullName());
+    }
+
+    @Test
+    @DisplayName("register - thành công khi truyền userName và phoneNumber lưu đúng vào UserProfile thay vì mặc định new_user")
+    void testRegisterWithUserNameAndPhoneNumber() {
+        RegisterRequest request = RegisterRequest.builder()
+                .userName("johndoe")
+                .phoneNumber("0912345678")
+                .email("john@example.com")
+                .password("Password123@")
+                .confirmPassword("Password123@")
+                .build();
+
+        UUID generatedId = UUID.randomUUID();
+        Role mockRole = Role.builder()
+                .roleId(UUID.randomUUID())
+                .code("ROLE_STUDENT")
+                .name("Student")
+                .build();
+
+        when(userRepository.existsByEmail("john@example.com")).thenReturn(false);
+        when(passwordEncoder.encode("Password123@")).thenReturn("$2a$10$hashedPassword");
+        when(roleRepository.findByCode("ROLE_STUDENT")).thenReturn(Optional.of(mockRole));
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
+            User user = invocation.getArgument(0);
+            user.setUserId(generatedId);
+            return user;
+        });
+
+        RegisterResponse response = authService.register(request);
+
+        assertNotNull(response);
+        assertEquals(generatedId, response.getUserId());
+
+        ArgumentCaptor<UserProfile> profileCaptor = ArgumentCaptor.forClass(UserProfile.class);
+        verify(userProfileRepository).save(profileCaptor.capture());
+        assertEquals("johndoe", profileCaptor.getValue().getFullName());
+        assertEquals("0912345678", profileCaptor.getValue().getPhoneNumber());
     }
 
     @Test

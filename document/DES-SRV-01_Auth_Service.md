@@ -4,7 +4,7 @@ type: design
 title: Đặc tả Thiết kế Chi tiết Auth & Identity Service (Service Design Specification)
 status: approved
 version: 1.0
-last_updated: 2026-11-13
+last_updated: 2026-11-14
 relates_to: [DES-001, REQ-001, REF-003, ADR-001, ADR-002, ADR-003, ADR-004, ADR-005, ADR-008, ADR-009, UC-GUEST-03, UC-GUEST-04, UC-COM-01, UC-COM-02, UC-COM-03, UC-COM-04, UC-COM-05, UC-ADM-05, UC-ADM-06, UC-ADM-07, UC-ADM-08]
 ---
 
@@ -467,6 +467,7 @@ erDiagram
         uuid user_id PK,FK
         varchar full_name
         varchar avatar_object_key
+        varchar phone_number
         text bio
         timestamptz created_at
         timestamptz updated_at
@@ -562,7 +563,8 @@ erDiagram
 | :--- | :--- | :---: | :---: | :--- | :--- |
 | `user_id` | `UUID` | No | PK/FK nội bộ | — | Mỗi user có tối đa một profile. |
 | `full_name` | `VARCHAR(150)` | No | — | — | Họ tên hiển thị, trim khoảng trắng. |
-| `avatar_object_key` | `VARCHAR(500)` | Yes | — | `NULL` | Key MinIO, không lưu URL hết hạn. |
+| `avatar_object_key` | `VARCHAR(500)` | Yes | — | `NULL` | Key MinIO hoặc tên file cục bộ, không lưu URL hết hạn. |
+| `phone_number` | `VARCHAR(20)` | Yes | — | `NULL` | Số điện thoại liên hệ người dùng. |
 | `bio` | `VARCHAR(500)` | Yes | — | `NULL` | Tiểu sử ngắn. |
 | `created_at`, `updated_at` | `TIMESTAMPTZ` | No | — | `CURRENT_TIMESTAMP` | Audit thời gian. |
 

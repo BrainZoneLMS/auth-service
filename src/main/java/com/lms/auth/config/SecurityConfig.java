@@ -85,6 +85,10 @@ public class SecurityConfig {
                     "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html",
                     "/internal/**", "/api/internal/**"
                 ).permitAll()
+                .requestMatchers(HttpMethod.GET,
+                    "/api/v1/users/avatar/**", "/api/v1/user/avatar/**",
+                    "/api/v1/users/*/avatar", "/api/v1/user/*/avatar"
+                ).permitAll()
                 .requestMatchers(HttpMethod.POST, PUBLIC_ENDPOINTS).permitAll()
                 .anyRequest().authenticated()
         );

@@ -37,6 +37,7 @@ Table user_profiles {
   full_name varchar(255)
   avatar_object_key varchar(255)
   bio text
+  phone_number varchar(20)
   created_at timestamptz [not null, default: `current_timestamp`]
   updated_at timestamptz [not null, default: `current_timestamp`]
 }

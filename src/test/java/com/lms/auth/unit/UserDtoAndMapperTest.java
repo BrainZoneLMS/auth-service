@@ -102,6 +102,7 @@ class UserDtoAndMapperTest {
                 .fullName("Nguyen Van A")
                 .bio("LMS Student")
                 .avatarObjectKey("avatars/u1.png")
+                .phoneNumber("0912345678")
                 .build();
 
         UserResponse response = userMapper.toUserResponse(user, profile);
@@ -111,6 +112,8 @@ class UserDtoAndMapperTest {
         assertEquals("student@example.com", response.getEmail());
         assertEquals(User.UserStatus.ACTIVE, response.getStatus());
         assertEquals("Nguyen Van A", response.getFullName());
+        assertEquals("Nguyen Van A", response.getUserName());
+        assertEquals("0912345678", response.getPhoneNumber());
         assertEquals("LMS Student", response.getBio());
         assertEquals("avatars/u1.png", response.getAvatarUrl());
         assertTrue(response.getRoles().contains(Role.ROLE_STUDENT));

@@ -1,4 +1,5 @@
 package com.lms.auth.repository;
+
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -18,6 +19,7 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> 
         SET uf.fullName = COALESCE(:fullName, uf.fullName),
             uf.avatarObjectKey = COALESCE(:avatarObjectKey, uf.avatarObjectKey),
             uf.bio = COALESCE(:bio, uf.bio),
+            uf.phoneNumber = COALESCE(:phoneNumber, uf.phoneNumber),
             uf.updatedAt = CURRENT_TIMESTAMP
         WHERE uf.userId = :userId
     """)
@@ -25,6 +27,11 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> 
         @Param("userId") UUID userId,
         @Param("fullName") String fullName,
         @Param("avatarObjectKey") String avatarObjectKey,
-        @Param("bio") String bio
+        @Param("bio") String bio,
+        @Param("phoneNumber") String phoneNumber
     );
+
+    default int updateProfile(UUID userId, String fullName, String avatarObjectKey, String bio) {
+        return updateProfile(userId, fullName, avatarObjectKey, bio, null);
+    }
 }
