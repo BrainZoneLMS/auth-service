@@ -28,6 +28,9 @@ public class UpdateProfileRequest {
     @Size(max = 500, message = "Khóa đối tượng avatar không được vượt quá 500 ký tự")
     private String avatarObjectKey;
 
+    @Size(max = 500, message = "Đường dẫn ảnh đại diện không được vượt quá 500 ký tự")
+    private String avatarUrl;
+
     @Size(max = 20, message = "Số điện thoại không được vượt quá 20 ký tự")
     private String phoneNumber;
 
@@ -40,5 +43,12 @@ public class UpdateProfileRequest {
 
     public String getUserName() {
         return userName != null ? userName : fullName;
+    }
+
+    public String getEffectiveAvatar() {
+        if (avatarUrl != null && !avatarUrl.isBlank()) {
+            return avatarUrl;
+        }
+        return avatarObjectKey;
     }
 }

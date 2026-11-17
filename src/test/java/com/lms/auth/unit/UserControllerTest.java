@@ -1,11 +1,13 @@
 package com.lms.auth.unit;
 
 import com.lms.auth.controller.UserController;
+import com.lms.auth.dto.request.AvatarPresignedUrlRequest;
 import com.lms.auth.dto.request.ChangePasswordRequest;
 import com.lms.auth.dto.request.UpdateProfileRequest;
+import com.lms.auth.dto.response.AvatarPresignedUrlResponse;
 import com.lms.auth.dto.response.UserResponse;
 import com.lms.auth.service.AuthService;
-import com.lms.auth.service.AvatarStorageService;
+import com.lms.auth.service.MinioPresignedUrlService;
 import com.lms.auth.service.UserService;
 import com.lms.common.dto.api.ApiResponse;
 import org.junit.jupiter.api.DisplayName;
@@ -14,12 +16,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.core.io.ByteArrayResource;
-import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.oauth2.jwt.Jwt;
 
 import java.util.UUID;
@@ -41,7 +39,7 @@ class UserControllerTest {
     private AuthService authService;
 
     @Mock
-    private AvatarStorageService avatarStorageService;
+    private MinioPresignedUrlService minioPresignedUrlService;
 
     @InjectMocks
     private UserController userController;
@@ -102,6 +100,35 @@ class UserControllerTest {
     }
 
     @Test
+    @DisplayName("updateProfile - cập nhật avatarUrl trực tiếp bằng chuỗi URL lưu vào database")
+    void updateProfile_WithAvatarUrl_SavesUrlSuccessfully() {
+        UUID userId = UUID.randomUUID();
+        Jwt jwt = mock(Jwt.class);
+        when(jwt.getSubject()).thenReturn(userId.toString());
+
+        String cdnUrl = "https://cdn.example.com/avatars/user-999.png";
+        UpdateProfileRequest request = UpdateProfileRequest.builder()
+                .fullName("Nguyen Van B")
+                .avatarUrl(cdnUrl)
+                .build();
+
+        UserResponse updatedUser = UserResponse.builder()
+                .userId(userId)
+                .fullName("Nguyen Van B")
+                .avatarUrl(cdnUrl)
+                .build();
+
+        when(userService.userInfo(userId)).thenReturn(updatedUser);
+
+        ApiResponse<UserResponse> response = userController.updateProfile(jwt, request);
+
+        assertNotNull(response);
+        assertTrue(response.isSuccess());
+        assertEquals(cdnUrl, response.getData().getAvatarUrl());
+        verify(userService).updateProfile(userId, "Nguyen Van B", cdnUrl, null, null);
+    }
+
+    @Test
     @DisplayName("changePassword - đổi mật khẩu thành công trả về 204 No Content")
     void changePassword_Returns204NoContent() {
         UUID userId = UUID.randomUUID();
@@ -121,67 +148,33 @@ class UserControllerTest {
     }
 
     @Test
-    @DisplayName("getAvatarImage - lấy ảnh avatar từ file/thư mục thành công")
-    void getAvatarImage_ReturnsImageResource() {
-        String filename = "sample-avatar.png";
-        Resource mockResource = new ByteArrayResource(new byte[]{1, 2, 3});
-
-        when(avatarStorageService.loadAvatarAsResource(filename)).thenReturn(mockResource);
-        when(avatarStorageService.determineContentType(filename)).thenReturn(MediaType.IMAGE_PNG);
-
-        ResponseEntity<Resource> response = userController.getAvatarImage(filename);
-
-        assertEquals(HttpStatus.OK, response.getStatusCode());
-        assertEquals(MediaType.IMAGE_PNG, response.getHeaders().getContentType());
-        assertNotNull(response.getBody());
-    }
-
-    @Test
-    @DisplayName("getUserAvatar - lấy ảnh avatar theo userId thành công")
-    void getUserAvatar_ReturnsImageResource() {
-        UUID userId = UUID.randomUUID();
-        String avatarKey = "user-avatar.jpg";
-        Resource mockResource = new ByteArrayResource(new byte[]{4, 5, 6});
-
-        UserResponse mockUser = UserResponse.builder()
-                .userId(userId)
-                .avatarUrl(avatarKey)
-                .build();
-
-        when(userService.userInfo(userId)).thenReturn(mockUser);
-        when(avatarStorageService.loadAvatarAsResource(avatarKey)).thenReturn(mockResource);
-        when(avatarStorageService.determineContentType(avatarKey)).thenReturn(MediaType.IMAGE_JPEG);
-
-        ResponseEntity<Resource> response = userController.getUserAvatar(userId);
-
-        assertEquals(HttpStatus.OK, response.getStatusCode());
-        assertEquals(MediaType.IMAGE_JPEG, response.getHeaders().getContentType());
-        assertNotNull(response.getBody());
-    }
-
-    @Test
-    @DisplayName("uploadAvatar - tải lên ảnh avatar lưu vào thư mục và cập nhật profile")
-    void uploadAvatar_Success() {
+    @DisplayName("getAvatarPresignedUrl - trả về pre-signed upload URL từ MinioPresignedUrlService")
+    void getAvatarPresignedUrl_ReturnsUploadUrl() {
         UUID userId = UUID.randomUUID();
         Jwt jwt = mock(Jwt.class);
         when(jwt.getSubject()).thenReturn(userId.toString());
 
-        MockMultipartFile file = new MockMultipartFile(
-                "file", "my-avatar.png", "image/png", new byte[]{1, 2, 3, 4}
-        );
-        String savedFilename = "avatar-" + userId + "-123456.png";
-
-        when(avatarStorageService.saveAvatar(userId, file)).thenReturn(savedFilename);
-        UserResponse updatedUser = UserResponse.builder()
-                .userId(userId)
-                .avatarUrl(savedFilename)
+        AvatarPresignedUrlRequest request = AvatarPresignedUrlRequest.builder()
+                .filename("avatar.png")
+                .contentType("image/png")
                 .build();
-        when(userService.userInfo(userId)).thenReturn(updatedUser);
 
-        ApiResponse<UserResponse> response = userController.uploadAvatar(jwt, file);
+        AvatarPresignedUrlResponse mockResponse = AvatarPresignedUrlResponse.builder()
+                .uploadUrl("http://localhost:9000/lms-public-assets/avatars/user/abc.png?sig=123")
+                .avatarUrl("http://localhost:9000/lms-public-assets/avatars/user/abc.png")
+                .objectKey("avatars/user/abc.png")
+                .expiresInSeconds(7200)
+                .build();
+
+        when(minioPresignedUrlService.generateAvatarUploadUrl(userId, "avatar.png", "image/png"))
+                .thenReturn(mockResponse);
+
+        ApiResponse<AvatarPresignedUrlResponse> response = userController.getAvatarPresignedUrl(jwt, request);
 
         assertNotNull(response);
         assertTrue(response.isSuccess());
-        verify(userService).updateProfile(userId, null, savedFilename, null, null);
+        assertEquals("http://localhost:9000/lms-public-assets/avatars/user/abc.png?sig=123", response.getData().getUploadUrl());
+        assertEquals("avatars/user/abc.png", response.getData().getObjectKey());
+        verify(minioPresignedUrlService).generateAvatarUploadUrl(userId, "avatar.png", "image/png");
     }
 }

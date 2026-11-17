@@ -91,8 +91,6 @@ lms:
     refresh-token-expiry-seconds: ${JWT_REFRESH_TOKEN_EXPIRY_SECONDS:604800}
     issuer: ${JWT_ISSUER:lms-auth-service}
     audience: ${JWT_AUDIENCE:lms-platform}
-  storage:
-    avatar-dir: ${LMS_AVATAR_DIR:uploads/avatars}
   minio:
     endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
     access-key: ${MINIO_ACCESS_KEY:changeme}
