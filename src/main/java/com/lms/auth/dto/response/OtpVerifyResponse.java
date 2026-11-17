@@ -9,6 +9,7 @@ import lombok.NoArgsConstructor;
 @Builder 
 @AllArgsConstructor
 @NoArgsConstructor 
-public class ResetTokenResponse {
-    String resetToken;
+public class OtpVerifyResponse {
+    private String message;
+    private Object data;
 }

@@ -6,13 +6,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -52,7 +52,7 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class AuthService {
 
-    private static final long OTP_EXPIRATION_MINUTES = 5L;
+    private static final long OTP_EXPIRATION_MINUTES = 15L;
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
@@ -64,7 +64,7 @@ public class AuthService {
     private final PasswordResetRepository passwordResetRepository;
     private final AuditLogService auditLogService;
     private final OutboxEventPublisher outboxEventPublisher;
-    private final StringRedisTemplate redisTemplate;
+    private final OtpService otpService;
 
     @Transactional
     public RegisterResponse register(RegisterRequest request) {
@@ -107,7 +107,7 @@ public class AuthService {
         }
 
         UserProfile userProfile = new UserProfile();
-        userProfile.setUserId(user.getUserId());
+        userProfile.setUserId(savedUser.getUserId());
         userProfile.setFullName(displayName);
         if (request.getPhoneNumber() != null && !request.getPhoneNumber().isBlank()) {
             userProfile.setPhoneNumber(request.getPhoneNumber().trim());
@@ -117,7 +117,11 @@ public class AuthService {
         // 7. Ghi nhận sự kiện Outbox (RabbitMQ) và nhật ký kiểm toán (Audit Log)
         recordUserRegisteredOutboxAndAudit(savedUser, studentRole.getCode(), displayName);
 
-        // 8. Trả về thông tin kết quả đăng ký
+        // 8. Tạo OTP qua OtpService (dùng chung cho cả api create-otp và verify-otp)
+        String otp = otpService.createOtp(savedUser.getEmail(), OtpService.OtpType.REGISTER);
+        // 9. Ghi Outbox Event
+        recordSendOtpOutboxEvent(savedUser.getEmail(), otp, OtpService.OtpType.REGISTER, savedUser.getUserId());
+
         return RegisterResponse.from(savedUser);
     }
 
@@ -142,11 +146,46 @@ public class AuthService {
             recordLoginFailedAudit(user.getUserId(), request.getEmail(), "ACCOUNT_LOCKED");
             throw new AccountLockedException("Tài khoản của bạn đã bị khóa");
         }
+        if (user.getStatus() == User.UserStatus.PENDING_VERIFICATION) {
+            recordLoginFailedAudit(user.getUserId(), request.getEmail(), "ACCOUNT_PENDING_VERIFICATION");
+            throw new UnauthorizedException(ErrorCode.UNAUTHORIZED, "Tài khoản chưa được kích hoạt. Vui lòng xác thực email trước khi đăng nhập.");
+        }
 
-        // 4. Tạo access token và refresh token
-        Set<String> roles = user.getRoles().stream()
-                .map(Role::getCode)
-                .collect(Collectors.toSet());
+        // 4. Nếu tài khoản không thuộc ROLE_STUDENT (giảng viên, quản trị viên,...) -> Yêu cầu MFA OTP
+        if (user.getRoles() != null && !user.getRoles().isEmpty()
+                && !user.getRoles().stream().anyMatch(role -> "ROLE_STUDENT".equalsIgnoreCase(role.getCode()))) {
+            String otp = otpService.createOtp(user.getEmail(), OtpService.OtpType.LOGIN_MFA);
+            recordSendOtpOutboxEvent(user.getEmail(), otp, OtpService.OtpType.LOGIN_MFA, user.getUserId());
+
+            String fullName = null;
+            if (userProfileRepository != null) {
+                fullName = userProfileRepository.findById(user.getUserId())
+                        .map(UserProfile::getFullName)
+                        .orElse(null);
+            }
+
+            return LoginResponse.builder()
+                    .tokenType("MFA_REQUIRED")
+                    .expiresIn(0)
+                    .refreshExpiresIn(0)
+                    .user(TokenResponse.UserSummary.builder()
+                            .userId(user.getUserId())
+                            .email(user.getEmail())
+                            .fullName(fullName)
+                            .roles(user.getRoles().stream().map(Role::getCode).collect(Collectors.toSet()))
+                            .build())
+                    .build();
+        }
+
+        // 5. Tạo access token và refresh token cho đăng nhập trực tiếp
+        return generateLoginResponse(user);
+    }
+
+    private LoginResponse generateLoginResponse(User user) {
+        Set<String> roles = user.getRoles() == null ? Set.of() :
+                user.getRoles().stream()
+                        .map(Role::getCode)
+                        .collect(Collectors.toSet());
 
         String accessToken = jwtTokenProvider.generateToken(user.getUserId(), roles);
         String rawRefreshToken = UUID.randomUUID().toString();
@@ -165,18 +204,23 @@ public class AuthService {
         refreshTokenRepository.save(refreshTokenEntity);
         userRepository.updateLastLoginAt(user.getUserId(), lastLoginAt);
 
+        // Lấy thông tin fullName từ UserProfile
+        String fullName = null;
+        if (userProfileRepository != null) {
+            fullName = userProfileRepository.findById(user.getUserId())
+                    .map(UserProfile::getFullName)
+                    .orElse(null);
+        }
+
         // Ghi nhận nhật ký kiểm toán đăng nhập thành công
         recordLoginSucceededAudit(user);
 
-        // 5. Trả về thông tin kết quả đăng nhập
         return LoginResponse.from(
             user,
+            fullName,
             accessToken,
             rawRefreshToken,
-            900,
-            System.currentTimeMillis() / 1000, // Thời gian tạo access token
-            lastLoginAt,
-            "LOGIN_SUCCESSFUL"
+            900
         );
     }
     
@@ -213,14 +257,15 @@ public class AuthService {
                         ErrorCode.UNAUTHORIZED,
                         "Refresh token không hợp lệ"
                     ));
-                List<RefreshToken> familyTokens =
-                    refreshTokenRepository.findAllByFamilyId(refreshToken.getFamilyId());
+                List<RefreshToken> familyTokens = refreshTokenRepository.findAllByFamilyId(refreshToken.getFamilyId());
                 familyTokens.forEach(RefreshToken::revoke);
                 refreshTokenRepository.saveAllAndFlush(familyTokens);
             }
 
             // 3. Thêm JTI vào Redis blacklist
-            tokenBlacklistService.invalidate(jti, expiryTime.toInstant());
+            if (jti != null && expiryTime != null) {
+                tokenBlacklistService.invalidate(jti, expiryTime.toInstant());
+            }
 
             // 4. Ghi nhận nhật ký kiểm toán đăng xuất
             recordLogoutAudit(userId, request.isAllSessions());
@@ -229,24 +274,23 @@ public class AuthService {
         }
     }
 
-    public void verifyOtp(String email, String otp) {
-        if (otp == null || otp.isBlank()) {
-            throw new IllegalArgumentException("OTP không được để trống");
-        }
-        String userIdStr = tokenBlacklistService.getOtp(email, otp);
-        if (userIdStr == null) {
-            throw new IllegalArgumentException("OTP không hợp lệ hoặc đã hết hạn");
-        }
+    @Transactional
+    public void forgotPassword(String email) {
+        User user = userRepository.findByEmail(email)
+            .orElseThrow(() -> new IllegalArgumentException("Người dùng không tồn tại"));
+
+        // Tạo OTP qua OtpService (dùng chung cho cả api create-otp và verify-otp)
+        String otp = otpService.createOtp(email, OtpService.OtpType.PASSWORD_RESET);
+        // Ghi Outbox Event
+        recordSendOtpOutboxEvent(email, otp, OtpService.OtpType.PASSWORD_RESET, user.getUserId());
     }
 
-    @Transactional
-    public String forgotPassword(String email) {
-
+    @Transactional 
+    public String createResetToken(String email) {
         User user = userRepository.findByEmailForUpdate(email)
             .orElseThrow(() ->
                 new IllegalArgumentException("Người dùng không tồn tại")
             );
-
         Instant now = Instant.now();
 
         PasswordReset activePasswordReset = passwordResetRepository
@@ -275,36 +319,53 @@ public class AuthService {
 
         passwordResetRepository.save(passwordReset);
 
-        // 1. Tạo OTP 6 chữ số
-        String otp = String.format(
-            "%06d",
-            new SecureRandom().nextInt(1_000_000)
-        );
-
-        if (redisTemplate != null) {
-            // 2. Lưu OTP vào Redis trong 5 phút
-            String redisKey = "password_reset_otp:" + otp;
-
-            redisTemplate.opsForValue().set(
-                redisKey,
-                user.getUserId().toString(),
-                Duration.ofMinutes(OTP_EXPIRATION_MINUTES)
-            );
-
-            // 3. Lưu email tương ứng với OTP
-            redisTemplate.opsForValue().set(
-                "password_reset_email:" + otp,
-                user.getEmail(),
-                Duration.ofMinutes(OTP_EXPIRATION_MINUTES)
-            );
-        }
-
-        // 4. Ghi Outbox Event và Audit Log
-        recordPasswordResetOutboxAndAudit(user, resetToken, otp);
-
+        // Ghi Audit Log
+        recordPasswordResetRequestedAudit(user);
+        
         return resetToken;
     }
 
+    @Transactional
+    public Object verifyOtp(String email, String otp, OtpService.OtpType otpType) {
+        boolean isValid = otpService.verifyOtp(email, otpType, otp);
+        if (!isValid) {
+            throw new IllegalArgumentException("OTP không hợp lệ hoặc đã hết hạn");
+        }
+        switch (otpType) {
+            case PASSWORD_RESET -> {
+               return createResetToken(email);
+            } 
+            case REGISTER -> {
+                User user = userRepository.findByEmail(email)
+                    .orElseThrow(() -> new IllegalArgumentException("Người dùng không tồn tại"));
+                user.setStatus(User.UserStatus.ACTIVE);
+                userRepository.save(user);
+                return "Xác thực OTP thành công. Tài khoản đã được kích hoạt.";
+            }
+            case LOGIN_MFA -> {
+                User user = userRepository.findByEmail(email)
+                    .orElseThrow(() -> new IllegalArgumentException("Người dùng không tồn tại"));
+                if (user.getStatus() == User.UserStatus.LOCKED) {
+                    recordLoginFailedAudit(user.getUserId(), user.getEmail(), "ACCOUNT_LOCKED");
+                    throw new AccountLockedException("Tài khoản của bạn đã bị khóa");
+                }
+                if (user.getStatus() == User.UserStatus.PENDING_VERIFICATION) {
+                    recordLoginFailedAudit(user.getUserId(), user.getEmail(), "ACCOUNT_PENDING_VERIFICATION");
+                    throw new UnauthorizedException(ErrorCode.UNAUTHORIZED, "Tài khoản chưa được kích hoạt. Vui lòng xác thực email trước khi đăng nhập.");
+                }
+                return generateLoginResponse(user);
+            }
+            default -> throw new IllegalArgumentException("Loại OTP không hợp lệ");
+        }
+    }
+
+    public void resendOtp(String email, OtpService.OtpType otpType) {
+        String otp = otpService.createOtp(email, otpType);
+        User user = userRepository.findByEmail(email)
+            .orElseThrow(() -> new IllegalArgumentException("Người dùng không tồn tại"));
+        // Ghi Outbox Event
+        recordSendOtpOutboxEvent(email, otp, otpType, user.getUserId());
+    }
 
     @Transactional 
     public void resetPassword(String resetToken, String newPassword) {
@@ -331,6 +392,16 @@ public class AuthService {
         passwordReset.setUsedAt(Instant.now());
         passwordResetRepository.save(passwordReset);
 
+        // Thu hồi toàn bộ refresh token và vô hiệu hóa access token cũ của người dùng
+        if (refreshTokenRepository != null) {
+            List<RefreshToken> userTokens = refreshTokenRepository.findAllByUserId(user.getUserId());
+            userTokens.forEach(RefreshToken::revoke);
+            refreshTokenRepository.saveAllAndFlush(userTokens);
+        }
+        if (tokenBlacklistService != null) {
+            tokenBlacklistService.invalidateAllAccessTokens(user.getUserId());
+        }
+
         // Ghi nhận nhật ký hoàn tất đặt lại mật khẩu
         recordPasswordResetCompletedAudit(user.getUserId());
     }
@@ -349,6 +420,16 @@ public class AuthService {
 
         user.setPasswordHash(hashedNewPassword);
         userRepository.save(user);
+
+        // Thu hồi toàn bộ refresh token và vô hiệu hóa access token cũ của người dùng
+        if (refreshTokenRepository != null) {
+            List<RefreshToken> userTokens = refreshTokenRepository.findAllByUserId(userId);
+            userTokens.forEach(RefreshToken::revoke);
+            refreshTokenRepository.saveAllAndFlush(userTokens);
+        }
+        if (tokenBlacklistService != null) {
+            tokenBlacklistService.invalidateAllAccessTokens(userId);
+        }
 
         // Ghi nhận nhật ký đổi mật khẩu thành công
         recordPasswordChangedAudit(userId);
@@ -408,6 +489,9 @@ public class AuthService {
         if (user.getStatus() == User.UserStatus.LOCKED) {
             throw new AccountLockedException("Tài khoản của bạn đã bị khóa");
         }
+        if (user.getStatus() == User.UserStatus.PENDING_VERIFICATION) {
+            throw new UnauthorizedException(ErrorCode.UNAUTHORIZED, "Tài khoản chưa được kích hoạt");
+        }
 
         Set<String> roles = user.getRoles() == null ? Set.of() :
             user.getRoles().stream().map(Role::getCode).collect(Collectors.toSet());
@@ -430,11 +514,19 @@ public class AuthService {
         currentToken.rotate(savedNextToken.getRefreshTokenId());
         refreshTokenRepository.save(currentToken);
 
+        // Lấy thông tin fullName từ UserProfile
+        String fullName = null;
+        if (userProfileRepository != null) {
+            fullName = userProfileRepository.findById(userId)
+                    .map(UserProfile::getFullName)
+                    .orElse(null);
+        }
+
         // 9. Chuẩn bị UserSummary và trả về TokenResponse
         TokenResponse.UserSummary userSummary = TokenResponse.UserSummary.builder()
             .userId(user.getUserId())
             .email(user.getEmail())
-            .fullName(null)
+            .fullName(fullName)
             .roles(roles)
             .build();
 
@@ -443,7 +535,6 @@ public class AuthService {
             .tokenType("Bearer")
             .expiresIn(900)
             .refreshToken(newRawRefreshToken)
-            .createdAt(new Date())
             .refreshExpiresIn(604800)
             .user(userSummary)
             .build();
@@ -509,20 +600,16 @@ public class AuthService {
         auditLogService.record(userId, userId, "LOGOUT", "AUTH", userId.toString(), metadata);
     }
 
-    // 5. Ghi nhận Outbox Event PASSWORD_RESET_REQUESTED sang RabbitMQ và Audit Log khi quên mật khẩu.
-    private void recordPasswordResetOutboxAndAudit(User user, String resetToken, String otp) {
-        if (outboxEventPublisher != null) {
-            Map<String, Object> payload = Map.of(
-                    "userId", user.getUserId().toString(),
-                    "email", user.getEmail(),
-                    "resetToken", resetToken,
-                    "otp", otp,
-                    "expiresInMinutes", OTP_EXPIRATION_MINUTES
-            );
-            outboxEventPublisher.enqueue("User", user.getUserId(), EventType.PASSWORD_RESET_REQUESTED, null, payload);
-        }
 
-        recordPasswordResetRequestedAudit(user);
+    private void recordSendOtpOutboxEvent(String email, String otp, OtpService.OtpType otpType, UUID userId) {
+        if (outboxEventPublisher != null) {
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("email", email);
+            payload.put("otp", otp != null ? otp : "");
+            payload.put("otpType", otpType != null ? otpType.name() : "");
+            payload.put("expiresInMinutes", OTP_EXPIRATION_MINUTES);
+            outboxEventPublisher.enqueue("User", userId, EventType.OTP_SENT, null, payload);
+        }
     }
 
     private void recordPasswordResetRequestedAudit(User user) {

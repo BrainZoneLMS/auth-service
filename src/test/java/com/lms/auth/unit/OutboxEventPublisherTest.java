@@ -120,6 +120,9 @@ class OutboxEventPublisherTest {
     void resolveRoutingKey_StandardConventions() {
         assertEquals(EventConstants.RK_AUTH_USER_REGISTERED, publisher.resolveRoutingKey("USER_REGISTERED"));
         assertEquals(EventConstants.RK_AUTH_PASSWORD_RESET, publisher.resolveRoutingKey("PASSWORD_RESET_REQUESTED"));
+        assertEquals(EventConstants.RK_AUTH_OTP_SENT, publisher.resolveRoutingKey("OTP_SENT"));
+        assertEquals(EventConstants.RK_AUTH_OTP_REQUESTED, publisher.resolveRoutingKey("OTP_REQUESTED"));
+        assertEquals(EventConstants.RK_AUTH_OTP_GENERATED, publisher.resolveRoutingKey("OTP_GENERATED"));
         assertEquals("auth.unknown", publisher.resolveRoutingKey(null));
         assertEquals("auth.custom.action", publisher.resolveRoutingKey("CUSTOM_ACTION"));
     }

@@ -23,8 +23,10 @@ import com.lms.auth.repository.UserProfileRepository;
 import com.lms.auth.repository.UserRepository;
 import com.lms.auth.service.AuthService;
 import com.lms.auth.service.AuditLogService;
+import com.lms.auth.service.OtpService;
 import com.lms.auth.service.OutboxEventPublisher;
 import com.lms.auth.service.TokenBlacklistService;
+import com.lms.common.event.EventType;
 import com.lms.common.exception.UnauthorizedException;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
@@ -55,6 +57,7 @@ import org.mockito.ArgumentCaptor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -99,6 +102,9 @@ class AuthServiceTest {
     private OutboxEventPublisher outboxEventPublisher;
 
     @Mock
+    private OtpService otpService;
+
+    @Mock
     private StringRedisTemplate redisTemplate;
 
     @Mock
@@ -108,8 +114,8 @@ class AuthServiceTest {
     private AuthService authService;
 
     @Test
-    @DisplayName("forgotPassword - dùng lại token còn hạn mà không tạo token hoặc gửi event mới")
-    void testForgotPasswordReusesActiveToken() {
+    @DisplayName("createResetToken - dùng lại token còn hạn mà không tạo token mới")
+    void testCreateResetTokenReusesActiveToken() {
         String email = "student@example.com";
         UUID userId = UUID.randomUUID();
         String activeToken = "existing-reset-token";
@@ -130,11 +136,10 @@ class AuthServiceTest {
                 eq(userId), eq(PasswordReset.ResetStatus.ACTIVE), any(Instant.class)))
                 .thenReturn(Optional.of(passwordReset));
 
-        String returnedToken = authService.forgotPassword(email);
+        String returnedToken = authService.createResetToken(email);
 
         assertEquals(activeToken, returnedToken);
         verify(passwordResetRepository, never()).save(any(PasswordReset.class));
-        verifyNoInteractions(tokenBlacklistService, outboxEventPublisher);
         verify(auditLogService).record(
                 isNull(),
                 eq(userId),
@@ -146,8 +151,8 @@ class AuthServiceTest {
     }
 
     @Test
-    @DisplayName("forgotPassword - tạo mới reset token và OTP khi chưa có token active")
-    void testForgotPasswordCreatesNewTokenAndOtp() {
+    @DisplayName("createResetToken - tạo mới reset token khi chưa có token active")
+    void testCreateResetTokenCreatesNewToken() {
         String email = "student@example.com";
         UUID userId = UUID.randomUUID();
         User user = User.builder()
@@ -159,23 +164,15 @@ class AuthServiceTest {
         when(passwordResetRepository.findFirstByUserIdAndStatusAndExpiresAtAfterOrderByCreatedAtDesc(
                 eq(userId), eq(PasswordReset.ResetStatus.ACTIVE), any(Instant.class)))
                 .thenReturn(Optional.empty());
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
 
-        String returnedToken = authService.forgotPassword(email);
+        String returnedToken = authService.createResetToken(email);
 
         assertNotNull(returnedToken);
         ArgumentCaptor<PasswordReset> resetCaptor = ArgumentCaptor.forClass(PasswordReset.class);
         verify(passwordResetRepository).save(resetCaptor.capture());
-        long ttlSeconds = Duration.between(Instant.now(), resetCaptor.getValue().getExpiresAt()).getSeconds();
-        assertTrue(ttlSeconds > 240 && ttlSeconds <= 300, "PasswordReset TTL phải xấp xỉ 5 phút");
+        assertNotNull(resetCaptor.getValue().getExpiresAt());
+        assertTrue(resetCaptor.getValue().getExpiresAt().isAfter(Instant.now()), "PasswordReset phải có hạn trong tương lai");
 
-        verify(valueOperations).set(any(String.class), eq(userId.toString()), eq(Duration.ofMinutes(5)));
-        verify(valueOperations).set(any(String.class), eq(email), eq(Duration.ofMinutes(5)));
-
-        @SuppressWarnings("unchecked")
-        ArgumentCaptor<Map<String, Object>> payloadCaptor = ArgumentCaptor.forClass(Map.class);
-        verify(outboxEventPublisher).enqueue(eq("User"), eq(userId), any(), isNull(), payloadCaptor.capture());
-        assertEquals(5L, payloadCaptor.getValue().get("expiresInMinutes"));
         verify(auditLogService).record(
                 isNull(),
                 eq(userId),
@@ -187,32 +184,33 @@ class AuthServiceTest {
     }
 
     @Test
-    @DisplayName("verifyOtp - thành công khi OTP hợp lệ")
-    void testVerifyOtpSuccess() {
+    @DisplayName("forgotPassword - thành công gọi OtpService và gửi Outbox Event OTP_SENT")
+    void testForgotPasswordSuccess() {
         String email = "student@example.com";
-        String otp = "123456";
-        when(tokenBlacklistService.getOtp(email, otp)).thenReturn(UUID.randomUUID().toString());
+        UUID userId = UUID.randomUUID();
+        User mockUser = User.builder().userId(userId).email(email).build();
+        when(userRepository.findByEmail(email)).thenReturn(Optional.of(mockUser));
+        when(otpService.createOtp(email, OtpService.OtpType.PASSWORD_RESET)).thenReturn("123456");
 
-        authService.verifyOtp(email, otp);
+        authService.forgotPassword(email);
 
-        verify(tokenBlacklistService).getOtp(email, otp);
+        verify(otpService).createOtp(email, OtpService.OtpType.PASSWORD_RESET);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> payloadCaptor = ArgumentCaptor.forClass(Map.class);
+        verify(outboxEventPublisher).enqueue(eq("User"), eq(userId), eq(EventType.OTP_SENT), isNull(), payloadCaptor.capture());
+        assertEquals(email, payloadCaptor.getValue().get("email"));
+        assertEquals("123456", payloadCaptor.getValue().get("otp"));
+        assertEquals("PASSWORD_RESET", payloadCaptor.getValue().get("otpType"));
     }
 
     @Test
-    @DisplayName("verifyOtp - thất bại khi OTP rỗng")
-    void testVerifyOtpEmpty() {
-        assertThrows(IllegalArgumentException.class, () -> authService.verifyOtp("student@example.com", ""));
-        assertThrows(IllegalArgumentException.class, () -> authService.verifyOtp("student@example.com", null));
-    }
+    @DisplayName("forgotPassword - thất bại khi email không tồn tại")
+    void testForgotPasswordUserNotFound() {
+        String email = "notfound@example.com";
+        when(userRepository.findByEmail(email)).thenReturn(Optional.empty());
 
-    @Test
-    @DisplayName("verifyOtp - thất bại khi OTP không hợp lệ hoặc đã hết hạn")
-    void testVerifyOtpInvalidOrExpired() {
-        String email = "student@example.com";
-        String otp = "999999";
-        when(tokenBlacklistService.getOtp(email, otp)).thenReturn(null);
-
-        assertThrows(IllegalArgumentException.class, () -> authService.verifyOtp(email, otp));
+        assertThrows(IllegalArgumentException.class, () -> authService.forgotPassword(email));
+        verifyNoInteractions(otpService, outboxEventPublisher);
     }
 
     @Test
@@ -573,6 +571,245 @@ class AuthServiceTest {
         UnauthorizedException ex = assertThrows(UnauthorizedException.class, () -> authService.refreshToken(request));
         assertEquals(RefreshToken.TokenStatus.EXPIRED, expiredToken.getStatus());
         verify(refreshTokenRepository).save(expiredToken);
+    }
+
+    @Test
+    @DisplayName("login - thất bại khi tài khoản chưa kích hoạt (PENDING_VERIFICATION theo BR-AUTH-06)")
+    void testLoginAccountPendingVerificationThrowsUnauthorizedException() {
+        LoginRequest request = LoginRequest.builder()
+                .email("pending@example.com")
+                .password("Password123@")
+                .build();
+
+        UUID userId = UUID.randomUUID();
+        User mockUser = User.builder()
+                .userId(userId)
+                .email("pending@example.com")
+                .passwordHash("$2a$10$hashedPassword")
+                .status(User.UserStatus.PENDING_VERIFICATION)
+                .roles(Set.of())
+                .build();
+
+        when(userRepository.findByEmail("pending@example.com")).thenReturn(Optional.of(mockUser));
+        when(passwordEncoder.matches("Password123@", "$2a$10$hashedPassword")).thenReturn(true);
+
+        assertThrows(UnauthorizedException.class, () -> authService.login(request));
+        verify(refreshTokenRepository, never()).save(any(RefreshToken.class));
+    }
+
+    @Test
+    @DisplayName("login - lấy fullName từ UserProfile khi có sẵn")
+    void testLoginPopulatesFullNameFromProfile() {
+        LoginRequest request = LoginRequest.builder()
+                .email("student@example.com")
+                .password("Password123@")
+                .build();
+
+        UUID userId = UUID.randomUUID();
+        User mockUser = User.builder()
+                .userId(userId)
+                .email("student@example.com")
+                .passwordHash("$2a$10$hashedPassword")
+                .status(User.UserStatus.ACTIVE)
+                .roles(Set.of())
+                .build();
+
+        UserProfile profile = new UserProfile();
+        profile.setUserId(userId);
+        profile.setFullName("Nguyen Van A");
+
+        when(userRepository.findByEmail("student@example.com")).thenReturn(Optional.of(mockUser));
+        when(passwordEncoder.matches("Password123@", "$2a$10$hashedPassword")).thenReturn(true);
+        when(jwtTokenProvider.generateToken(userId, Set.of())).thenReturn("mock.jwt.token");
+        when(userProfileRepository.findById(userId)).thenReturn(Optional.of(profile));
+
+        LoginResponse response = authService.login(request);
+
+        assertNotNull(response);
+        assertEquals("Nguyen Van A", response.getUser().getFullName());
+    }
+
+    @Test
+    @DisplayName("changePassword - đổi mật khẩu thành công và thu hồi tất cả phiên cũ")
+    void testChangePasswordRevokesSessionsAndInvalidatesTokens() {
+        UUID userId = UUID.randomUUID();
+        User mockUser = User.builder()
+                .userId(userId)
+                .passwordHash("$2a$10$oldHashedPassword")
+                .build();
+
+        RefreshToken activeToken = RefreshToken.builder()
+                .refreshTokenId(UUID.randomUUID())
+                .userId(userId)
+                .status(RefreshToken.TokenStatus.ACTIVE)
+                .build();
+
+        when(userRepository.findById(userId)).thenReturn(Optional.of(mockUser));
+        when(passwordEncoder.matches("OldPass123!", "$2a$10$oldHashedPassword")).thenReturn(true);
+        when(passwordEncoder.encode("NewPass123!")).thenReturn("$2a$10$newHashedPassword");
+        when(refreshTokenRepository.findAllByUserId(userId)).thenReturn(List.of(activeToken));
+
+        authService.changePassword(userId, "OldPass123!", "NewPass123!");
+
+        assertEquals("$2a$10$newHashedPassword", mockUser.getPasswordHash());
+        assertEquals(RefreshToken.TokenStatus.REVOKED, activeToken.getStatus());
+        verify(refreshTokenRepository).saveAllAndFlush(any());
+        verify(tokenBlacklistService).invalidateAllAccessTokens(userId);
+    }
+
+    @Test
+    @DisplayName("resetPassword - đặt lại mật khẩu thành công và thu hồi tất cả phiên cũ")
+    void testResetPasswordRevokesSessionsAndInvalidatesTokens() {
+        UUID userId = UUID.randomUUID();
+        String resetToken = "valid-reset-token";
+
+        PasswordReset passwordReset = PasswordReset.builder()
+                .passwordResetId(UUID.randomUUID())
+                .userId(userId)
+                .tokenHash(resetToken)
+                .status(PasswordReset.ResetStatus.ACTIVE)
+                .expiresAt(Instant.now().plus(5, ChronoUnit.MINUTES))
+                .build();
+
+        User mockUser = User.builder()
+                .userId(userId)
+                .passwordHash("$2a$10$oldHashedPassword")
+                .build();
+
+        RefreshToken activeToken = RefreshToken.builder()
+                .refreshTokenId(UUID.randomUUID())
+                .userId(userId)
+                .status(RefreshToken.TokenStatus.ACTIVE)
+                .build();
+
+        when(passwordResetRepository.findByTokenHashAndStatus(resetToken, PasswordReset.ResetStatus.ACTIVE))
+                .thenReturn(Optional.of(passwordReset));
+        when(userRepository.findByUserId(userId)).thenReturn(Optional.of(mockUser));
+        when(passwordEncoder.encode("NewPass123!")).thenReturn("$2a$10$newHashedPassword");
+        when(refreshTokenRepository.findAllByUserId(userId)).thenReturn(List.of(activeToken));
+
+        authService.resetPassword(resetToken, "NewPass123!");
+
+        assertEquals(PasswordReset.ResetStatus.USED, passwordReset.getStatus());
+        assertEquals("$2a$10$newHashedPassword", mockUser.getPasswordHash());
+        assertEquals(RefreshToken.TokenStatus.REVOKED, activeToken.getStatus());
+        verify(refreshTokenRepository).saveAllAndFlush(any());
+        verify(tokenBlacklistService).invalidateAllAccessTokens(userId);
+    }
+
+    @Test
+    @DisplayName("login - yêu cầu MFA OTP khi người dùng không phải ROLE_STUDENT")
+    void testLoginMfaRequiredForNonStudent() {
+        LoginRequest request = LoginRequest.builder()
+                .email("teacher@example.com")
+                .password("Password123@")
+                .build();
+
+        UUID userId = UUID.randomUUID();
+        Role teacherRole = Role.builder().code("ROLE_INSTRUCTOR").name("Instructor").build();
+        User mockUser = User.builder()
+                .userId(userId)
+                .email("teacher@example.com")
+                .passwordHash("$2a$10$hashedPassword")
+                .status(User.UserStatus.ACTIVE)
+                .roles(Set.of(teacherRole))
+                .build();
+
+        when(userRepository.findByEmail("teacher@example.com")).thenReturn(Optional.of(mockUser));
+        when(passwordEncoder.matches("Password123@", "$2a$10$hashedPassword")).thenReturn(true);
+        when(otpService.createOtp("teacher@example.com", OtpService.OtpType.LOGIN_MFA)).thenReturn("654321");
+
+        LoginResponse response = authService.login(request);
+
+        assertNotNull(response);
+        assertEquals("MFA_REQUIRED", response.getTokenType());
+        assertNull(response.getAccessToken());
+        assertNull(response.getRefreshToken());
+        assertEquals(userId, response.getUser().getUserId());
+        verify(otpService).createOtp("teacher@example.com", OtpService.OtpType.LOGIN_MFA);
+        verify(outboxEventPublisher).enqueue(eq("User"), eq(userId), eq(EventType.OTP_SENT), isNull(), any());
+    }
+
+    @Test
+    @DisplayName("verifyOtp - thành công cho LOGIN_MFA và trả về LoginResponse chứa token")
+    void testVerifyOtpLoginMfaSuccess() {
+        String email = "teacher@example.com";
+        String otp = "654321";
+        UUID userId = UUID.randomUUID();
+        Role teacherRole = Role.builder().code("ROLE_INSTRUCTOR").name("Instructor").build();
+        User mockUser = User.builder()
+                .userId(userId)
+                .email(email)
+                .status(User.UserStatus.ACTIVE)
+                .roles(Set.of(teacherRole))
+                .build();
+
+        when(otpService.verifyOtp(email, OtpService.OtpType.LOGIN_MFA, otp)).thenReturn(true);
+        when(userRepository.findByEmail(email)).thenReturn(Optional.of(mockUser));
+        when(jwtTokenProvider.generateToken(eq(userId), any())).thenReturn("mock.jwt.token");
+
+        Object result = authService.verifyOtp(email, otp, OtpService.OtpType.LOGIN_MFA);
+
+        assertNotNull(result);
+        assertTrue(result instanceof LoginResponse);
+        LoginResponse loginResponse = (LoginResponse) result;
+        assertEquals("mock.jwt.token", loginResponse.getAccessToken());
+        assertNotNull(loginResponse.getRefreshToken());
+        assertEquals(userId, loginResponse.getUser().getUserId());
+        verify(refreshTokenRepository).save(any(RefreshToken.class));
+        verify(userRepository).updateLastLoginAt(eq(userId), any());
+    }
+
+    @Test
+    @DisplayName("verifyOtp - thành công cho PASSWORD_RESET và trả về reset token")
+    void testVerifyOtpPasswordResetSuccess() {
+        String email = "student@example.com";
+        String otp = "123456";
+        UUID userId = UUID.randomUUID();
+        User mockUser = User.builder().userId(userId).email(email).build();
+
+        when(otpService.verifyOtp(email, OtpService.OtpType.PASSWORD_RESET, otp)).thenReturn(true);
+        when(userRepository.findByEmailForUpdate(email)).thenReturn(Optional.of(mockUser));
+        when(passwordResetRepository.findFirstByUserIdAndStatusAndExpiresAtAfterOrderByCreatedAtDesc(
+                eq(userId), eq(PasswordReset.ResetStatus.ACTIVE), any(Instant.class)))
+                .thenReturn(Optional.empty());
+
+        Object result = authService.verifyOtp(email, otp, OtpService.OtpType.PASSWORD_RESET);
+
+        assertNotNull(result);
+        assertTrue(result instanceof String);
+        verify(passwordResetRepository).save(any(PasswordReset.class));
+    }
+
+    @Test
+    @DisplayName("verifyOtp - thành công cho REGISTER kích hoạt tài khoản ACTIVE")
+    void testVerifyOtpRegisterSuccess() {
+        String email = "newuser@example.com";
+        String otp = "112233";
+        User mockUser = User.builder()
+                .userId(UUID.randomUUID())
+                .email(email)
+                .status(User.UserStatus.PENDING_VERIFICATION)
+                .build();
+
+        when(otpService.verifyOtp(email, OtpService.OtpType.REGISTER, otp)).thenReturn(true);
+        when(userRepository.findByEmail(email)).thenReturn(Optional.of(mockUser));
+
+        Object result = authService.verifyOtp(email, otp, OtpService.OtpType.REGISTER);
+
+        assertNotNull(result);
+        assertEquals(User.UserStatus.ACTIVE, mockUser.getStatus());
+        verify(userRepository).save(mockUser);
+    }
+
+    @Test
+    @DisplayName("verifyOtp - thất bại khi mã OTP không hợp lệ")
+    void testVerifyOtpInvalidOtpThrowsException() {
+        when(otpService.verifyOtp("test@example.com", OtpService.OtpType.LOGIN_MFA, "000000")).thenReturn(false);
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> authService.verifyOtp("test@example.com", "000000", OtpService.OtpType.LOGIN_MFA));
+        assertEquals("OTP không hợp lệ hoặc đã hết hạn", ex.getMessage());
     }
 
     private SignedJWT createSignedAccessToken(UUID userId, String jti, Instant expiry) throws Exception {

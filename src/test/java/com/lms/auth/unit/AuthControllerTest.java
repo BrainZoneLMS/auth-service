@@ -11,11 +11,13 @@ import com.lms.auth.dto.request.RefreshTokenRequest;
 import com.lms.auth.dto.request.RegisterRequest;
 import com.lms.auth.dto.response.LoginResponse;
 import com.lms.auth.dto.response.MessageResponse;
+import com.lms.auth.dto.response.OtpVerifyResponse;
 import com.lms.auth.dto.response.RegisterResponse;
 import com.lms.auth.dto.response.TokenResponse;
 import com.lms.auth.dto.response.UserResponse;
 import com.lms.auth.entity.User;
 import com.lms.auth.service.AuthService;
+import com.lms.auth.service.OtpService;
 import com.lms.auth.service.UserService;
 import com.lms.common.dto.api.ApiResponse;
 import org.junit.jupiter.api.DisplayName;
@@ -34,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -152,7 +155,7 @@ class AuthControllerTest {
                 .email("test@example.com")
                 .build();
 
-        when(authService.forgotPassword("test@example.com")).thenReturn("sensitive-token-not-to-leak");
+        doNothing().when(authService).forgotPassword("test@example.com");
 
         ResponseEntity<ApiResponse<MessageResponse>> response = authController.forgotPassword(request);
 
@@ -163,19 +166,24 @@ class AuthControllerTest {
     }
 
     @Test
-    @DisplayName("verifyOtp - trả về 200 OK và ApiResponse bao bọc MessageResponse")
+    @DisplayName("verifyOtp - trả về 200 OK và ApiResponse bao bọc OtpVerifyResponse")
     void verifyOtp_ReturnsApiResponse() {
         OtpConfirmRequest request = OtpConfirmRequest.builder()
                 .email("test@example.com")
+                .otpType(OtpService.OtpType.PASSWORD_RESET)
                 .otp("123456")
                 .build();
 
-        ApiResponse<MessageResponse> response = authController.verifyOtp(request);
+        when(authService.verifyOtp("test@example.com", "123456", OtpService.OtpType.PASSWORD_RESET))
+                .thenReturn("mock-reset-token");
+
+        ApiResponse<OtpVerifyResponse> response = authController.verifyOtp(request);
 
         assertNotNull(response);
         assertTrue(response.isSuccess());
-        assertEquals("OTP hợp lệ.", response.getData().getMessage());
-        verify(authService).verifyOtp("test@example.com", "123456");
+        assertEquals("Xác thực OTP thành công.", response.getData().getMessage());
+        assertEquals("mock-reset-token", response.getData().getData());
+        verify(authService).verifyOtp("test@example.com", "123456", OtpService.OtpType.PASSWORD_RESET);
     }
 
     @Test

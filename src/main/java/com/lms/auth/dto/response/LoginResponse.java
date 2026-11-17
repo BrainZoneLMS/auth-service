@@ -1,6 +1,7 @@
 package com.lms.auth.dto.response;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.lms.auth.entity.Role;
 import com.lms.auth.entity.User;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -8,7 +9,8 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.Instant;
-import java.util.*;
+import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -22,31 +24,67 @@ import java.util.stream.Collectors;
 public class LoginResponse {
 
     private String accessToken;
-    private String refreshToken;
+
+    @Builder.Default
+    private String tokenType = "Bearer";
 
     @Builder.Default
     private long expiresIn = 900; // Thời gian sống của access token (tính bằng giây)
 
-    private long createdAt; // Thời gian tạo access token (tính bằng giây)
-
-    @Builder.Default
-    private String tokenType = "Bearer";
+    private String refreshToken;
 
     @Builder.Default
     private long refreshExpiresIn = 604800; // 7 ngày (giây)
 
     private TokenResponse.UserSummary user;
 
-    // Backward-compatible fields
-    private UUID userId;
-    private User.UserStatus status;
-    private Set<String> roles;
-    private Instant lastLoginAt;
-    private String message;
+    @JsonIgnore
+    public UUID getUserId() {
+        return user != null ? user.getUserId() : null;
+    }
 
-    @JsonProperty("id")
+    @JsonIgnore
     public UUID getId() {
-        return userId;
+        return getUserId();
+    }
+
+    public static LoginResponse from(
+        User user,
+        String accessToken,
+        String refreshToken,
+        long expiresIn
+    ) {
+        return from(user, null, accessToken, refreshToken, expiresIn);
+    }
+
+    public static LoginResponse from(
+        User user,
+        String fullName,
+        String accessToken,
+        String refreshToken,
+        long expiresIn
+    ) {
+        Set<String> roleCodes = user.getRoles() == null
+                ? Set.of()
+                : user.getRoles().stream()
+                        .map(Role::getCode)
+                        .collect(Collectors.toSet());
+
+        TokenResponse.UserSummary userSummary = TokenResponse.UserSummary.builder()
+                .userId(user.getUserId())
+                .email(user.getEmail())
+                .fullName(fullName)
+                .roles(roleCodes)
+                .build();
+
+        return LoginResponse.builder()
+                .accessToken(accessToken)
+                .tokenType("Bearer")
+                .expiresIn(expiresIn)
+                .refreshToken(refreshToken)
+                .refreshExpiresIn(604800L)
+                .user(userSummary)
+                .build();
     }
 
     public static LoginResponse from(
@@ -58,32 +96,16 @@ public class LoginResponse {
         Instant lastLoginAt,
         String message
     ) {
-        Set<String> roleCodes = user.getRoles() == null
-                ? Set.of()
-                : user.getRoles().stream()
-                        .map(role -> role.getCode())
-                        .collect(Collectors.toSet());
+        return from(user, accessToken, refreshToken, expiresIn);
+    }
 
-        TokenResponse.UserSummary userSummary = TokenResponse.UserSummary.builder()
-                .userId(user.getUserId())
-                .email(user.getEmail())
-                .fullName(null)
-                .roles(roleCodes)
-                .build();
+    public static class LoginResponseBuilder {
+        public LoginResponseBuilder userId(UUID userId) {
+            return this;
+        }
 
-        return LoginResponse.builder()
-                .accessToken(accessToken)
-                .refreshToken(refreshToken)
-                .expiresIn(expiresIn)
-                .createdAt(createdAt)
-                .tokenType("Bearer")
-                .refreshExpiresIn(604800L)
-                .user(userSummary)
-                .userId(user.getUserId())
-                .status(user.getStatus())
-                .roles(roleCodes)
-                .lastLoginAt(lastLoginAt)
-                .message(message)
-                .build();
+        public LoginResponseBuilder createdAt(long createdAt) {
+            return this;
+        }
     }
 }

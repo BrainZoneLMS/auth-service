@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -17,12 +18,14 @@ import com.lms.auth.dto.request.ChangePasswordRequest;
 import com.lms.auth.dto.request.LoginRequest;
 import com.lms.auth.dto.request.LogoutRequest;
 import com.lms.auth.dto.request.OtpConfirmRequest;
+import com.lms.auth.dto.request.OtpRequest;
 import com.lms.auth.dto.request.PasswordResetConfirmRequest;
 import com.lms.auth.dto.request.PasswordResetRequest;
 import com.lms.auth.dto.request.RefreshTokenRequest;
 import com.lms.auth.dto.request.RegisterRequest;
 import com.lms.auth.dto.response.LoginResponse;
 import com.lms.auth.dto.response.MessageResponse;
+import com.lms.auth.dto.response.OtpVerifyResponse;
 import com.lms.auth.dto.response.RegisterResponse;
 import com.lms.auth.dto.response.TokenResponse;
 import com.lms.auth.dto.response.UserResponse;
@@ -76,7 +79,7 @@ public class AuthController {
         return ResponseEntity.noContent().build();
     }
     
-    @PostMapping({"/password-reset/request", "/forgot-password"})
+    @PostMapping("/forgot-password")
     public ResponseEntity<ApiResponse<MessageResponse>> forgotPassword(@RequestBody PasswordResetRequest request) {
         authService.forgotPassword(request.getEmail());
         MessageResponse response = MessageResponse.builder()
@@ -85,11 +88,22 @@ public class AuthController {
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(ApiResponse.ok(response));
     }
 
+    @PostMapping ("/resend-otp")
+    public ResponseEntity<ApiResponse<MessageResponse>> resendOtp(@RequestBody OtpRequest request) {
+        authService.resendOtp(request.getEmail(), request.getOtpType());
+        MessageResponse response = MessageResponse.builder()
+            .message("OTP_RESENT")
+            .build();
+        return ResponseEntity.ok(ApiResponse.ok(response));
+    }
+
     @PostMapping("/verify-otp")
-    public ApiResponse<MessageResponse> verifyOtp(@RequestBody OtpConfirmRequest request) {
-        authService.verifyOtp(request.getEmail(), request.getOtp());
-        return ApiResponse.ok(MessageResponse.builder()
-            .message("OTP hợp lệ.")
+    public ApiResponse<OtpVerifyResponse> verifyOtp(@RequestBody OtpConfirmRequest request) {
+        Object data = authService.verifyOtp(request.getEmail(), request.getOtp(), request.getOtpType());
+        
+        return ApiResponse.ok(OtpVerifyResponse.builder()
+            .message("Xác thực OTP thành công.")
+            .data(data)
             .build());
     }
 

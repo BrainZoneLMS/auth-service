@@ -134,6 +134,9 @@ public class OutboxEventPublisher {
             return switch (eventType.trim().toUpperCase()) {
                 case "USER_REGISTERED" -> EventConstants.RK_AUTH_USER_REGISTERED;
                 case "PASSWORD_RESET_REQUESTED" -> EventConstants.RK_AUTH_PASSWORD_RESET;
+                case "OTP_SENT", "AUTH_OTP_SENT" -> EventConstants.RK_AUTH_OTP_SENT;
+                case "OTP_REQUESTED", "AUTH_OTP_REQUESTED" -> EventConstants.RK_AUTH_OTP_REQUESTED;
+                case "OTP_GENERATED", "AUTH_OTP_GENERATED" -> EventConstants.RK_AUTH_OTP_GENERATED;
                 default -> "auth." + eventType.trim().toLowerCase().replace('_', '.');
             };
         }

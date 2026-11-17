@@ -1,5 +1,7 @@
 package com.lms.auth.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -29,12 +31,21 @@ public class TokenResponse {
     private long expiresIn = 900; // 15 phút (giây)
 
     private String refreshToken;
+
+    @JsonIgnore
     private Date createdAt;
 
     @Builder.Default
     private long refreshExpiresIn = 604800; // 7 ngày (giây)
 
     private UserSummary user;
+
+    public static class TokenResponseBuilder {
+        public TokenResponseBuilder createdAt(Date createdAt) {
+            this.createdAt = createdAt;
+            return this;
+        }
+    }
 
     /**
      * DTO thông tin rút gọn của người dùng kèm theo token xác thực.
@@ -44,19 +55,28 @@ public class TokenResponse {
     @NoArgsConstructor
     @AllArgsConstructor
     public static class UserSummary {
+        @JsonProperty("userId")
+        @JsonAlias("id")
         private UUID userId;
+
         private String email;
         private String fullName;
         private Set<String> roles;
 
-        @JsonProperty("id")
+        @JsonIgnore
         public UUID getId() {
             return userId;
         }
 
-        @JsonProperty("id")
         public void setId(UUID id) {
             this.userId = id;
+        }
+
+        public static class UserSummaryBuilder {
+            public UserSummaryBuilder id(UUID id) {
+                this.userId = id;
+                return this;
+            }
         }
     }
 }

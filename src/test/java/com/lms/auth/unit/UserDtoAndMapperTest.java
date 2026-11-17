@@ -1,9 +1,12 @@
 package com.lms.auth.unit;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lms.auth.dto.mapper.UserMapper;
 import com.lms.auth.dto.request.LoginRequest;
 import com.lms.auth.dto.request.RegisterRequest;
 import com.lms.auth.dto.response.AuditLogResponse;
+import com.lms.auth.dto.response.LoginResponse;
 import com.lms.auth.dto.response.TokenResponse;
 import com.lms.auth.dto.response.UserResponse;
 import com.lms.auth.entity.AuditLog;
@@ -171,5 +174,55 @@ class UserDtoAndMapperTest {
         assertEquals(actorId, response.getActorUserId());
         assertEquals("LOGIN_SUCCEEDED", response.getAction());
         assertEquals("192.168.1.100", response.getIpAddress());
+    }
+
+    @Test
+    @DisplayName("LoginResponse serialization - tuân thủ DES-SRV-01 không dư thừa trường lặp và dùng userId")
+    void testLoginResponseSerializationCompliesWithContract() throws Exception {
+        UUID userId = UUID.randomUUID();
+        TokenResponse.UserSummary userSummary = TokenResponse.UserSummary.builder()
+                .userId(userId)
+                .email("student@example.com")
+                .fullName("Nguyen Van A")
+                .roles(Set.of("ROLE_STUDENT"))
+                .build();
+
+        LoginResponse loginResponse = LoginResponse.builder()
+                .accessToken("mock-access-token")
+                .tokenType("Bearer")
+                .expiresIn(900)
+                .refreshToken("mock-refresh-token")
+                .refreshExpiresIn(604800)
+                .user(userSummary)
+                .build();
+
+        ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+        String json = mapper.writeValueAsString(loginResponse);
+        JsonNode root = mapper.readTree(json);
+
+        // Kiểm tra các trường chuẩn
+        assertEquals("mock-access-token", root.get("accessToken").asText());
+        assertEquals("Bearer", root.get("tokenType").asText());
+        assertEquals(900, root.get("expiresIn").asLong());
+        assertEquals("mock-refresh-token", root.get("refreshToken").asText());
+        assertEquals(604800, root.get("refreshExpiresIn").asLong());
+        assertTrue(root.has("user"));
+
+        // Kiểm tra các trường thừa KHÔNG được xuất hiện ở root
+        assertFalse(root.has("userId"), "Root không được chứa userId trùng lặp");
+        assertFalse(root.has("id"), "Root không được chứa id trùng lặp");
+        assertFalse(root.has("status"), "Root không được chứa status trôi nổi");
+        assertFalse(root.has("roles"), "Root không được chứa roles trôi nổi");
+        assertFalse(root.has("lastLoginAt"), "Root không được chứa lastLoginAt");
+        assertFalse(root.has("message"), "Root không được chứa message nội bộ");
+        assertFalse(root.has("createdAt"), "Root không được chứa createdAt");
+
+        // Kiểm tra bên trong user summary (dùng userId, không dùng id)
+        JsonNode userNode = root.get("user");
+        assertEquals(userId.toString(), userNode.get("userId").asText());
+        assertEquals("student@example.com", userNode.get("email").asText());
+        assertEquals("Nguyen Van A", userNode.get("fullName").asText());
+        assertTrue(userNode.has("roles"));
+        assertFalse(userNode.has("id"), "user object không được dùng id, phải dùng userId");
     }
 }
