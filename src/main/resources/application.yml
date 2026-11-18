@@ -93,9 +93,10 @@ lms:
     audience: ${JWT_AUDIENCE:lms-platform}
   minio:
     endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
-    access-key: ${MINIO_ACCESS_KEY:changeme}
-    secret-key: ${MINIO_SECRET_KEY:changeme}
-    bucket-public-assets: ${MINIO_BUCKET_PUBLIC_ASSETS:lms-public-assets}
+    access-key: ${MINIO_ACCESS_KEY:lms_minio_admin}
+    secret-key: ${MINIO_SECRET_KEY:lms_minio_secure_pass_2026}
+    bucket-public-assets: ${MINIO_BUCKET_PUBLIC_ASSETS:lms-docs}
+    region: ${MINIO_REGION:us-east-1}
     presigned-url-ttl-seconds: ${MINIO_PRESIGNED_URL_TTL_SECONDS:7200}
   rabbitmq:
     exchange: ${RABBITMQ_EXCHANGE:lms.events}

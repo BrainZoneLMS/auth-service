@@ -14,10 +14,10 @@ public class MinioConfig {
     @Value("${lms.minio.endpoint:http://localhost:9000}")
     private String endpoint;
 
-    @Value("${lms.minio.access-key:changeme}")
+    @Value("${lms.minio.access-key:lms_minio_admin}")
     private String accessKey;
 
-    @Value("${lms.minio.secret-key:changeme}")
+    @Value("${lms.minio.secret-key:lms_minio_secure_pass_2026}")
     private String secretKey;
 
     @Bean
