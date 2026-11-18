@@ -24,6 +24,7 @@ import com.lms.auth.dto.request.RefreshTokenRequest;
 import com.lms.auth.dto.request.RegisterRequest;
 import com.lms.auth.dto.response.LoginResponse;
 import com.lms.auth.dto.response.RegisterResponse;
+import com.lms.auth.dto.response.TokenIntrospectResponse;
 import com.lms.auth.dto.response.TokenResponse;
 import com.lms.auth.entity.PasswordReset;
 import com.lms.auth.entity.RefreshToken;
@@ -43,6 +44,8 @@ import com.lms.common.enums.ErrorCode;
 import com.lms.common.event.EventType;
 import com.lms.common.exception.UnauthorizedException;
 import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -657,5 +660,55 @@ public class AuthService {
                 "securityAlert", "REFRESH_TOKEN_REUSE_DETECTED"
         );
         auditLogService.record(userId, userId, "REFRESH_TOKEN_REUSE", "AUTH", familyId != null ? familyId.toString() : null, metadata);
+    }
+
+    /**
+     * Thẩm định tính hợp lệ của token cho API Gateway và Microservices nội bộ (POST /internal/auth/introspect).
+     * Kiểm tra chữ ký, hạn dùng, trạng thái thu hồi trong Redis Blacklist và Token Version.
+     */
+    public TokenIntrospectResponse introspectToken(String token) {
+        if (token == null || token.isBlank()) {
+            return TokenIntrospectResponse.builder()
+                    .active(false)
+                    .message("Token không được để trống")
+                    .build();
+        }
+
+        String cleanToken = token.trim();
+        if (cleanToken.regionMatches(true, 0, "Bearer ", 0, 7)) {
+            cleanToken = cleanToken.substring(7).trim();
+        }
+
+        try {
+            SignedJWT signedJWT = jwtTokenProvider.verifyToken(cleanToken, false);
+            JWTClaimsSet claims = signedJWT.getJWTClaimsSet();
+
+            UUID userId = UUID.fromString(claims.getSubject());
+            List<String> roles = claims.getStringListClaim("roles");
+            Instant expiresAt = claims.getExpirationTime() != null ? claims.getExpirationTime().toInstant() : null;
+            String jti = claims.getJWTID();
+
+            String email = null;
+            var userOpt = userRepository.findById(userId);
+            if (userOpt.isPresent()) {
+                email = userOpt.get().getEmail();
+            }
+
+            return TokenIntrospectResponse.builder()
+                    .active(true)
+                    .userId(userId)
+                    .email(email)
+                    .roles(roles)
+                    .expiresAt(expiresAt)
+                    .jti(jti)
+                    .message("Token hợp lệ và đang hoạt động")
+                    .build();
+        } catch (Exception e) {
+            log.debug("Thẩm định token thất bại: {}", e.getMessage());
+            return TokenIntrospectResponse.builder()
+                    .active(false)
+                    .message("Token không hợp lệ hoặc đã bị vô hiệu hóa: " + e.getMessage())
+                    .build();
+        }
     }
 }

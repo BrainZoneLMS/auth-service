@@ -3,8 +3,8 @@ id: INDEX-001
 type: index
 title: Bản đồ Chỉ mục Tài liệu & Kiến trúc Mã nguồn auth-service
 status: approved
-version: 1.0
-last_updated: 2026-11-13
+version: 1.1
+last_updated: 2026-11-18
 ---
 
 # BẢN ĐỒ CHỈ MỤC TÀI LIỆU DỰ ÁN (GLOBAL DOCUMENT INDEX)

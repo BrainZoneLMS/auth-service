@@ -3,8 +3,8 @@ id: CB-01
 type: codebase-architecture
 title: Codebase Architecture — Auth & Identity Service
 status: approved
-version: 1.0
-last_updated: 2026-11-13
+version: 1.1
+last_updated: 2026-11-18
 relates_to: [DES-SRV-01, REQ-001, ADR-001, ADR-002, ADR-003, ADR-004, ADR-005, ADR-008, ADR-009]
 ---
 
@@ -255,12 +255,16 @@ Chuẩn response bao bọc: thành công `{ "data": {...} }` hoặc `{ "data": [
 
 ### 3.2. Internal REST APIs (`/internal/**`, không public, chỉ Gateway/BFF và Microservices gọi nội bộ)
 
-| Endpoint | Method | Response | Timeout/Fallback |
-| :--- | :--- | :--- | :--- |
-| `/internal/users/metrics` | GET | `{total, active, pendingVerification, locked, byRole, newUsers, period, asOf}` | 2s; BFF trả `stale/unknown` khi lỗi |
-| `/internal/users/{userId}` | GET | `{id, email, status, fullName, bio, avatarUrl, roles, createdAt, updatedAt}` | 1s; Trả thông tin user cho inter-service Feign calls |
-| `/actuator/health` | GET | `{status: UP\|DOWN}` | 1s |
-| `/actuator/prometheus` | GET | Metrics Prometheus format | Không expose qua Gateway |
+| Endpoint | Method | Request | Response | Timeout/Fallback |
+| :--- | :--- | :--- | :--- | :--- |
+| `/internal/users/metrics` | GET | — | `{total, active, pendingVerification, locked, byRole, newUsers, period, asOf}` | 2s; BFF trả `stale/unknown` khi lỗi |
+| `/internal/users/{userId}` | GET | — | `{id, email, status, fullName, bio, avatarUrl, roles, createdAt, updatedAt}` | 1s; Trả thông tin user cho inter-service Feign calls |
+| `/internal/users/batch` | POST | `{userIds: [UUID]}` | `[{id, email, status, fullName, ...}]` | 2s; Trả danh sách rỗng / degraded |
+| `/internal/users/by-email` | GET | Query: `email` | `{id, email, status, fullName, ...}` | 1s; Trả 404 khi không tìm thấy |
+| `/internal/users/validate` | POST | `{userId, requiredRole?}` | `{userId, valid, exists, status, hasRequiredRole, message}` | 1s; Fail-Closed |
+| `/internal/auth/introspect` | POST | `{token}` | `{active, userId, email, roles, expiresAt, jti, message}` | 1s; RFC 7662 Token Introspection |
+| `/actuator/health` | GET | — | `{status: UP\|DOWN}` | 1s |
+| `/actuator/prometheus` | GET | — | Metrics Prometheus format | Không expose qua Gateway |
 
 ### 3.3. Quy ước mã HTTP Status
 

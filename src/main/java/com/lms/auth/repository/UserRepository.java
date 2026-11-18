@@ -58,6 +58,10 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
     @Query("SELECT u FROM User u LEFT JOIN FETCH u.roles WHERE u.userId = :userId")
     Optional<User> findByIdWithRoles(@Param("userId") UUID userId);
 
+    //Lấy danh sách người dùng theo tập hợp userIds kèm theo roles (Internal Batch)
+    @Query("SELECT DISTINCT u FROM User u LEFT JOIN FETCH u.roles WHERE u.userId IN :userIds")
+    List<User> findAllByIdWithRoles(@Param("userIds") java.util.Collection<UUID> userIds);
+
     //Tìm người dùng theo email và vai trò (role) - theo phân quyền
     @Query("SELECT u FROM User u LEFT JOIN FETCH u.roles WHERE u.email = :email")
     Optional<User> findByEmailWithRoles(@Param("email") String email);

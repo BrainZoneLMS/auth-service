@@ -3,8 +3,8 @@ id: DES-SRV-01
 type: design
 title: Đặc tả Thiết kế Chi tiết Auth & Identity Service (Service Design Specification)
 status: approved
-version: 1.0
-last_updated: 2026-11-14
+version: 1.1
+last_updated: 2026-11-18
 relates_to: [DES-001, REQ-001, REF-003, ADR-001, ADR-002, ADR-003, ADR-004, ADR-005, ADR-008, ADR-009, UC-GUEST-03, UC-GUEST-04, UC-COM-01, UC-COM-02, UC-COM-03, UC-COM-04, UC-COM-05, UC-ADM-05, UC-ADM-06, UC-ADM-07, UC-ADM-08]
 ---
 
@@ -699,6 +699,10 @@ Headers authenticated: `Authorization: Bearer <ACCESS_TOKEN>`, `X-Correlation-Id
 | :--- | :--- | :--- | :--- | :--- |
 | `GET` | `/internal/users/metrics` | Gateway/Admin BFF | Đếm user tổng, active, pending, locked, theo role và tăng trưởng. | 2s; BFF hiển thị `stale/unknown` khi lỗi, không tự dựng số 0. |
 | `GET` | `/internal/users/{userId}` | Microservices nội bộ | Lấy thông tin user (profile, roles) qua OpenFeign call. | 1s; Circuit breaker fallback khi Auth timeout. |
+| `POST` | `/internal/users/batch` | Course, Community, Enrollment | Truy vấn hàng loạt profile/roles theo danh sách `userIds` (tránh N+1 Feign calls). | 2s; Circuit breaker fallback danh sách rỗng / degraded. |
+| `GET` | `/internal/users/by-email` | Notification, BFF | Tra cứu thông tin người dùng bằng email để gửi thông báo hoặc ánh xạ tài khoản. | 1s; Circuit breaker fallback khi Auth timeout. |
+| `POST` | `/internal/users/validate` | Course, Enrollment | Thẩm định nhanh trạng thái ACTIVE và vai trò (vd: ROLE_INSTRUCTOR, ROLE_STUDENT). | 1s; Fail-Closed: từ chối giao dịch nếu không xác thực được. |
+| `POST` | `/internal/auth/introspect` | API Gateway, Microservices | Thẩm định token JWT, kiểm tra hạn dùng, Token Version và Redis Blacklist (RFC 7662). | 1s; Trả `active: false` khi lỗi hoặc token bị thu hồi. |
 | `GET` | `/actuator/health` | Gateway/Admin BFF | Health/readiness của Auth Service theo ADR-004. | 1s; component Auth đánh dấu `DOWN` hoặc `UNKNOWN`. |
 | `GET` | `/actuator/prometheus` | Monitoring nội bộ | Metrics kỹ thuật. | Không expose qua Public Gateway. |
 

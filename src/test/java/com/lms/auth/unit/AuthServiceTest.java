@@ -56,8 +56,11 @@ import java.util.UUID;
 import org.mockito.ArgumentCaptor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -810,6 +813,36 @@ class AuthServiceTest {
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
                 () -> authService.verifyOtp("test@example.com", "000000", OtpService.OtpType.LOGIN_MFA));
         assertEquals("OTP không hợp lệ hoặc đã hết hạn", ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("introspectToken - trả về active=true khi token hợp lệ")
+    void testIntrospectTokenSuccess() throws Exception {
+        UUID userId = UUID.randomUUID();
+        String jti = UUID.randomUUID().toString();
+        Instant expiry = Instant.now().plusSeconds(900);
+        SignedJWT signedJWT = createSignedAccessToken(userId, jti, expiry);
+
+        when(jwtTokenProvider.verifyToken("valid-token", false)).thenReturn(signedJWT);
+        when(userRepository.findById(userId)).thenReturn(Optional.of(User.builder().userId(userId).email("user@lms.com").build()));
+
+        var response = authService.introspectToken("valid-token");
+
+        assertNotNull(response);
+        assertTrue(response.isActive());
+        assertEquals(userId, response.getUserId());
+        assertEquals("user@lms.com", response.getEmail());
+    }
+
+    @Test
+    @DisplayName("introspectToken - trả về active=false khi token rỗng hoặc không hợp lệ")
+    void testIntrospectTokenInvalid() throws Exception {
+        var res1 = authService.introspectToken("");
+        assertFalse(res1.isActive());
+
+        when(jwtTokenProvider.verifyToken("invalid-token", false)).thenThrow(new IllegalArgumentException("Token đã bị vô hiệu hóa"));
+        var res2 = authService.introspectToken("invalid-token");
+        assertFalse(res2.isActive());
     }
 
     private SignedJWT createSignedAccessToken(UUID userId, String jti, Instant expiry) throws Exception {

@@ -22,8 +22,10 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
@@ -260,5 +262,109 @@ class UserServiceTest {
         assertEquals(5L, response.getByRole().get("ROLE_ADMIN"));
         assertNotNull(response.getPeriod());
         assertNotNull(response.getAsOf());
+    }
+
+    @Test
+    @DisplayName("getUsersBatch - trả về danh sách UserResponse thành công")
+    void testGetUsersBatch() {
+        UUID u1 = UUID.randomUUID();
+        UUID u2 = UUID.randomUUID();
+        User user1 = User.builder().userId(u1).email("u1@lms.com").status(User.UserStatus.ACTIVE).build();
+        User user2 = User.builder().userId(u2).email("u2@lms.com").status(User.UserStatus.ACTIVE).build();
+
+        UserProfile p1 = UserProfile.builder().userId(u1).fullName("Nguyen Van 1").build();
+
+        when(userRepository.findAllByIdWithRoles(java.util.List.of(u1, u2))).thenReturn(java.util.List.of(user1, user2));
+        when(userProfileRepository.findAllById(java.util.List.of(u1, u2))).thenReturn(java.util.List.of(p1));
+
+        java.util.List<UserResponse> result = userService.getUsersBatch(java.util.List.of(u1, u2));
+
+        assertNotNull(result);
+        assertEquals(2, result.size());
+        assertEquals(u1, result.get(0).getUserId());
+        assertEquals("Nguyen Van 1", result.get(0).getFullName());
+    }
+
+    @Test
+    @DisplayName("getUsersBatch - trả về danh sách rỗng khi userIds rỗng hoặc null")
+    void testGetUsersBatchEmpty() {
+        java.util.List<UserResponse> result = userService.getUsersBatch(java.util.Collections.emptyList());
+        assertNotNull(result);
+        assertTrue(result.isEmpty());
+
+        result = userService.getUsersBatch(null);
+        assertNotNull(result);
+        assertTrue(result.isEmpty());
+    }
+
+    @Test
+    @DisplayName("getUserByEmail - tìm thấy và trả về UserResponse")
+    void testGetUserByEmailSuccess() {
+        String email = "student@lms.com";
+        UUID userId = UUID.randomUUID();
+        User user = User.builder().userId(userId).email(email).status(User.UserStatus.ACTIVE).build();
+        UserProfile profile = UserProfile.builder().userId(userId).fullName("Test Student").build();
+
+        when(userRepository.findByEmailWithRoles(email)).thenReturn(Optional.of(user));
+        when(userProfileRepository.findById(userId)).thenReturn(Optional.of(profile));
+
+        UserResponse response = userService.getUserByEmail(email);
+
+        assertNotNull(response);
+        assertEquals(email, response.getEmail());
+        assertEquals("Test Student", response.getFullName());
+    }
+
+    @Test
+    @DisplayName("getUserByEmail - ném ResourceNotFoundException khi không tìm thấy")
+    void testGetUserByEmailNotFound() {
+        String email = "notfound@lms.com";
+        when(userRepository.findByEmailWithRoles(email)).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> userService.getUserByEmail(email));
+    }
+
+    @Test
+    @DisplayName("validateUser - thẩm định chính xác trạng thái và vai trò người dùng")
+    void testValidateUser() {
+        UUID userId = UUID.randomUUID();
+        Role instructorRole = Role.builder().name("ROLE_INSTRUCTOR").build();
+        User user = User.builder()
+                .userId(userId)
+                .email("instructor@lms.com")
+                .status(User.UserStatus.ACTIVE)
+                .roles(Set.of(instructorRole))
+                .build();
+
+        when(userRepository.findByIdWithRoles(userId)).thenReturn(Optional.of(user));
+
+        // 1. Kiểm tra với đúng role
+        var res1 = userService.validateUser(userId, "ROLE_INSTRUCTOR");
+        assertTrue(res1.isValid());
+        assertTrue(res1.isExists());
+        assertTrue(res1.isHasRequiredRole());
+
+        // 2. Kiểm tra với role khác
+        var res2 = userService.validateUser(userId, "ROLE_ADMIN");
+        assertFalse(res2.isValid());
+        assertFalse(res2.isHasRequiredRole());
+
+        // 3. User không tồn tại
+        UUID notFoundId = UUID.randomUUID();
+        when(userRepository.findByIdWithRoles(notFoundId)).thenReturn(Optional.empty());
+        var res3 = userService.validateUser(notFoundId, null);
+        assertFalse(res3.isValid());
+        assertFalse(res3.isExists());
+
+        // 4. User bị khóa (LOCKED)
+        User lockedUser = User.builder()
+                .userId(userId)
+                .status(User.UserStatus.LOCKED)
+                .roles(Set.of(instructorRole))
+                .build();
+        when(userRepository.findByIdWithRoles(userId)).thenReturn(Optional.of(lockedUser));
+        var res4 = userService.validateUser(userId, "ROLE_INSTRUCTOR");
+        assertFalse(res4.isValid());
+        assertEquals("LOCKED", res4.getStatus());
     }
 }

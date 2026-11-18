@@ -476,16 +476,20 @@ Các endpoint thuộc phân hệ này được thiết kế dành riêng cho gia
 
 #### Bảng tổng hợp Internal APIs:
 
-| Phương thức | Đường dẫn Endpoint | Response DTO | Caller chính | Timeout / Fallback |
-| :---: | :--- | :--- | :--- | :--- |
-| `GET` | `/internal/users/metrics` | `ApiResponse<UserMetricsResponse>` | Gateway / Admin BFF Dashboard | 2 giây; BFF trả về `stale/unknown` khi sự cố |
-| `GET` | `/internal/users/{userId}` | `ApiResponse<UserResponse>` | Microservices nội bộ (Course, Enrollment...) | 1 giây; Circuit Breaker fallback |
-| `GET` | `/actuator/health` | `Map<String, Object>` | Docker / K8s / Consul / Gateway | 1 giây; Đánh dấu trạng thái `UP` hoặc `DOWN` |
-| `GET` | `/actuator/prometheus` | Prometheus Plaintext | Prometheus Scraper Agent | Không public ra ngoài |
+| Phương thức | Đường dẫn Endpoint | Request DTO | Response DTO | Caller chính | Timeout / Fallback |
+| :---: | :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/internal/users/metrics` | — | `ApiResponse<UserMetricsResponse>` | Gateway / Admin BFF Dashboard | 2 giây; BFF trả về `stale/unknown` khi sự cố |
+| `GET` | `/internal/users/{userId}` | — | `ApiResponse<UserResponse>` | Microservices nội bộ (Course, Enrollment...) | 1 giây; Circuit Breaker fallback |
+| `POST` | `/internal/users/batch` | `UserBatchRequest` | `ApiResponse<List<UserResponse>>` | Course, Community, Enrollment | 2 giây; Fallback danh sách rỗng, giải quyết N+1 RPC |
+| `GET` | `/internal/users/by-email` | Query: `email` | `ApiResponse<UserResponse>` | Notification Service, BFF | 1 giây; Circuit Breaker fallback |
+| `POST` | `/internal/users/validate` | `UserValidateRequest` | `ApiResponse<UserValidateResponse>` | Course, Enrollment Services | 1 giây; Fail-Closed: từ chối giao dịch khi không hợp lệ |
+| `POST` | `/internal/auth/introspect` | `TokenIntrospectRequest` | `ApiResponse<TokenIntrospectResponse>` | API Gateway, Microservices | 1 giây; Thẩm định token và kiểm tra Redis Blacklist |
+| `GET` | `/actuator/health` | — | `Map<String, Object>` | Docker / K8s / Consul / Gateway | 1 giây; Đánh dấu trạng thái `UP` hoặc `DOWN` |
+| `GET` | `/actuator/prometheus` | — | Prometheus Plaintext | Prometheus Scraper Agent | Không public ra ngoài |
 
 #### Chi tiết tác dụng & nghiệp vụ vận hành của từng Internal API:
 
-##### 9.2.1. Phân hệ RPC & Thống kê Người dùng Nội bộ (`/internal/users/**`)
+##### 9.2.1. Phân hệ RPC & Thống kê Người dùng Nội bộ (`/internal/users/**` & `/internal/auth/**`)
 
 1. **`GET /internal/users/metrics` (Thống kê số liệu người dùng - alias: `/api/internal/users/metrics`):**
    * **Tác dụng:** Cung cấp bức tranh tổng thể về số liệu người dùng phục vụ hiển thị trên Admin Console Dashboard (`UC-ADM-07`, `DES-SRV-01 §5.2`). Dữ liệu tính toán theo thời gian thực bao gồm:
@@ -502,6 +506,22 @@ Các endpoint thuộc phân hệ này được thiết kế dành riêng cho gia
 2. **`GET /internal/users/{userId}` (Truy vấn thông tin người dùng liên dịch vụ):**
    * **Tác dụng:** Cung cấp thông tin danh tính (họ tên, email, ảnh đại diện, vai trò) của người dùng cho các vi dịch vụ khác trong kiến trúc vi dịch vụ (như `course-service` cần hiển thị thông tin Giảng viên, `enrollment-service` cần xác thực Học viên, hoặc `community-service` hiển thị tác giả bài viết) thông qua Spring Cloud OpenFeign client.
    * **Đặc tả vận hành:** Endpoint trả về dữ liệu nhanh, áp dụng mẫu thiết kế Fail-Closed và Resilience4j Circuit Breaker để bảo vệ dịch vụ.
+
+3. **`POST /internal/users/batch` (Truy vấn thông tin hàng loạt người dùng - Chống N+1 RPC):**
+   * **Tác dụng:** Tiếp nhận danh sách tối đa 100 `userIds` và trả về danh sách hồ sơ người dùng đầy đủ trong duy nhất một HTTP Request. Giải quyết triệt để vấn đề nghẽn mạng và bùng nổ kết nối khi hiển thị danh sách khóa học (kèm giảng viên), danh sách học viên, hoặc chuỗi 50 bình luận trong diễn đàn Community.
+   * **Đặc tả vận hành:** Thực thi tối ưu bằng 2 câu truy vấn batch trong DB (`IN :userIds`), có timeout 2 giây.
+
+4. **`GET /internal/users/by-email` (Tra cứu người dùng theo email):**
+   * **Tác dụng:** Cung cấp thông tin danh tính người dùng dựa trên địa chỉ email. Phục vụ `notification-service` hoặc các luồng liên dịch vụ cần ánh xạ từ địa chỉ email người dùng sang `userId` và trạng thái tài khoản.
+   * **Đặc tả vận hành:** Tra cứu trên chỉ mục duy nhất `email`, trả về `UserResponse` hoặc lỗi 404 RFC 7807 nếu không tồn tại.
+
+5. **`POST /internal/users/validate` (Thẩm định tính hợp lệ và quyền hạn người dùng):**
+   * **Tác dụng:** Cho phép các microservice nghiệp vụ (`course-service`, `enrollment-service`) thẩm định tức thì xem một người dùng có tồn tại, tài khoản có đang ở trạng thái `ACTIVE` và có mang vai trò yêu cầu (ví dụ `ROLE_INSTRUCTOR`, `ROLE_STUDENT`) hay không trước khi thực hiện các giao dịch quan trọng.
+   * **Đặc tả vận hành:** Tuân thủ nguyên tắc **Fail-Closed**: nếu tài khoản bị khóa (`LOCKED`), chưa kích hoạt hoặc thiếu quyền, API phản hồi `valid: false` kèm lý do cụ thể, giúp caller từ chối giao dịch an toàn.
+
+6. **`POST /internal/auth/introspect` (Thẩm định Access Token & kiểm tra Redis Blacklist - RFC 7662):**
+   * **Tác dụng:** Cung cấp giao diện xác thực Token tập trung cho API Gateway hoặc các microservices nội bộ. Xác minh chữ ký số HS512, hạn sử dụng, phiên bản token (`tokenVersion`) và đặc biệt kiểm tra xem token JTI có đang nằm trong **Redis Blacklist** (do người dùng đăng xuất hoặc tài khoản bị khóa) hay không.
+   * **Đặc tả vận hành:** Trả về `active: true` kèm thông tin `userId`, `email`, `roles`, `expiresAt` nếu token hợp lệ; trả về `active: false` nếu token đã hết hạn hoặc bị thu hồi.
 
 ##### 9.2.2. Phân hệ Giám sát & Quản lý Vận hành (`/actuator/**`)
 

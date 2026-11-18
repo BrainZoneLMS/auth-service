@@ -8,7 +8,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.springframework.data.domain.Page;
@@ -22,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.lms.auth.dto.mapper.UserMapper;
 import com.lms.auth.dto.response.UserMetricsResponse;
 import com.lms.auth.dto.response.UserResponse;
+import com.lms.auth.dto.response.UserValidateResponse;
 import com.lms.auth.entity.Role;
 import com.lms.auth.entity.User;
 import com.lms.auth.entity.UserProfile;
@@ -179,17 +182,39 @@ public class UserService {
         return userMapper.toUserResponse(user, profile);
     }
 
-    // 3. Cập nhật profile
+    // 3. Cập nhật profile (Hỗ trợ UPSERT an toàn nếu hồ sơ UserProfile chưa tồn tại trong CSDL)
     @Transactional(readOnly = false)
     public void updateProfile(UUID userId, String fullName, String avatar, String bio, String phoneNumber) {
         if (fullName == null && avatar == null && bio == null && phoneNumber == null) {
             throw new IllegalArgumentException("No profile information provided for update");
         }
 
-        int updated = userProfileRepository.updateProfile(userId, fullName, avatar, bio, phoneNumber);
+        // Đảm bảo avatar không rỗng hoặc quá giới hạn độ dài 500 ký tự trong CSDL
+        String cleanAvatar = (avatar != null && !avatar.isBlank()) ? avatar.trim() : null;
+        if (cleanAvatar != null && cleanAvatar.length() > 500) {
+            cleanAvatar = cleanAvatar.substring(0, 500);
+        }
+
+        int updated = userProfileRepository.updateProfile(userId, fullName, cleanAvatar, bio, phoneNumber);
 
         if (updated == 0) {
-            throw new IllegalArgumentException("User profile not found");
+            // Tự động khởi tạo và lưu mới UserProfile khi tài khoản chưa có bản ghi (ví dụ: tài khoản Quản trị viên)
+            User user = userRepository.findById(userId)
+                    .orElseThrow(() -> new IllegalArgumentException("User profile not found"));
+            String fallbackName = (fullName != null && !fullName.isBlank())
+                    ? fullName.trim()
+                    : (user.getEmail() != null ? user.getEmail().split("@")[0] : "Người dùng");
+
+            UserProfile newProfile = UserProfile.builder()
+                    .userId(userId)
+                    .fullName(fallbackName)
+                    .avatarObjectKey(cleanAvatar)
+                    .bio(bio != null ? bio.trim() : null)
+                    .phoneNumber(phoneNumber != null ? phoneNumber.trim() : null)
+                    .createdAt(Instant.now())
+                    .updatedAt(Instant.now())
+                    .build();
+            userProfileRepository.save(newProfile);
         }
     }
 
@@ -237,6 +262,89 @@ public class UserService {
                         .to(now)
                         .build())
                 .asOf(now)
+                .build();
+    }
+
+    // 5. Truy vấn danh sách người dùng hàng loạt cho Internal API (POST /internal/users/batch)
+    public List<UserResponse> getUsersBatch(List<UUID> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        List<User> users = userRepository.findAllByIdWithRoles(userIds);
+        Map<UUID, UserProfile> profileMap = userProfileRepository.findAllById(userIds).stream()
+                .collect(Collectors.toMap(UserProfile::getUserId, Function.identity()));
+
+        return users.stream()
+                .map(user -> userMapper.toUserResponse(user, profileMap.get(user.getUserId())))
+                .collect(Collectors.toList());
+    }
+
+    // 6. Truy vấn thông tin người dùng theo email cho Internal API (GET /internal/users/by-email)
+    public UserResponse getUserByEmail(String email) {
+        if (email == null || email.isBlank()) {
+            throw new IllegalArgumentException("Email không được để trống");
+        }
+
+        User user = userRepository.findByEmailWithRoles(email.trim().toLowerCase())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng với email: " + email));
+
+        UserProfile profile = userProfileRepository.findById(user.getUserId()).orElse(null);
+
+        return userMapper.toUserResponse(user, profile);
+    }
+
+    // 7. Thẩm định trạng thái và quyền hạn người dùng cho Inter-service Feign (POST /internal/users/validate)
+    public UserValidateResponse validateUser(UUID userId, String requiredRole) {
+        if (userId == null) {
+            return UserValidateResponse.builder()
+                    .valid(false)
+                    .exists(false)
+                    .message("User ID không được để trống")
+                    .build();
+        }
+
+        Optional<User> userOpt = userRepository.findByIdWithRoles(userId);
+        if (userOpt.isEmpty()) {
+            return UserValidateResponse.builder()
+                    .userId(userId)
+                    .valid(false)
+                    .exists(false)
+                    .message("Người dùng không tồn tại trong hệ thống")
+                    .build();
+        }
+
+        User user = userOpt.get();
+        boolean isActive = user.getStatus() == User.UserStatus.ACTIVE;
+        boolean hasRole = true;
+
+        if (requiredRole != null && !requiredRole.isBlank()) {
+            String roleToCheck = requiredRole.trim().toUpperCase();
+            if (!roleToCheck.startsWith("ROLE_")) {
+                roleToCheck = "ROLE_" + roleToCheck;
+            }
+            final String finalRole = roleToCheck;
+            hasRole = user.getRoles() != null && user.getRoles().stream()
+                    .anyMatch(r -> finalRole.equalsIgnoreCase(r.getName()));
+        }
+
+        boolean valid = isActive && hasRole;
+        String message;
+        if (!isActive) {
+            message = "Tài khoản người dùng đang ở trạng thái " + user.getStatus();
+        } else if (!hasRole) {
+            message = "Người dùng không có vai trò yêu cầu: " + requiredRole;
+        } else {
+            message = "Người dùng hợp lệ và đang hoạt động";
+        }
+
+        return UserValidateResponse.builder()
+                .userId(userId)
+                .valid(valid)
+                .exists(true)
+                .status(user.getStatus().name())
+                .hasRequiredRole(hasRole)
+                .message(message)
                 .build();
     }
 }
