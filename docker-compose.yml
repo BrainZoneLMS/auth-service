@@ -8,7 +8,7 @@ services:
     environment:
       - SERVER_PORT=8081
       - SPRING_PROFILES_ACTIVE=local
-      - AUTH_DB_HOST=postgres_shared
+      - AUTH_DB_HOST=postgres_auth
       - AUTH_DB_PORT=5432
       - AUTH_DB_NAME=auth_db
       - AUTH_DB_USERNAME=auth_user
