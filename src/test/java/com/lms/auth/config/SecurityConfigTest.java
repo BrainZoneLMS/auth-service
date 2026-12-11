@@ -1,8 +1,10 @@
 package com.lms.auth.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.nio.charset.StandardCharsets;
@@ -10,14 +12,20 @@ import java.time.Instant;
 import java.util.Date;
 import java.util.UUID;
 
+import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtException;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import com.lms.auth.service.TokenBlacklistService;
+import com.lms.common.context.filter.GatewayIdentityFilter;
+import com.lms.common.context.jwt.JwtTokenDecoder;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.MACSigner;
@@ -67,6 +75,49 @@ class SecurityConfigTest {
         when(tokenBlacklistService.isTokenVersionCurrent(userId, 0L)).thenReturn(false);
 
         assertThrows(JwtException.class, () -> jwtDecoder.decode(token));
+    }
+
+    @Test
+    void bearerTokenResolver_IgnoresTokenOnLoginButResolvesOnProtectedEndpoints() {
+        SecurityConfig securityConfig = new SecurityConfig();
+        BearerTokenResolver resolver = securityConfig.bearerTokenResolver();
+
+        MockHttpServletRequest loginRequest = new MockHttpServletRequest("POST", "/api/v1/auth/login");
+        loginRequest.addHeader("Authorization", "Bearer stale.expired.token");
+        assertNull(resolver.resolve(loginRequest));
+
+        MockHttpServletRequest logoutRequest = new MockHttpServletRequest("POST", "/api/v1/auth/logout");
+        logoutRequest.addHeader("Authorization", "Bearer active.token");
+        assertEquals("active.token", resolver.resolve(logoutRequest));
+
+        MockHttpServletRequest meRequest = new MockHttpServletRequest("GET", "/api/v1/users/me");
+        meRequest.addHeader("Authorization", "Bearer active.token");
+        assertEquals("active.token", resolver.resolve(meRequest));
+    }
+
+    @Test
+    void gatewayIdentityFilter_SkipsStaleBearerValidationOnLogin() throws Exception {
+        SecurityConfig securityConfig = new SecurityConfig();
+        GatewayIdentityFilter filter = securityConfig.gatewayIdentityFilter(new JwtTokenDecoder(SECRET_KEY));
+
+        MockHttpServletRequest loginRequest = new MockHttpServletRequest("POST", "/api/v1/auth/login");
+        loginRequest.addHeader("Authorization", "Bearer invalid.expired.token");
+        MockHttpServletResponse loginResponse = new MockHttpServletResponse();
+        FilterChain loginChain = mock(FilterChain.class);
+
+        filter.doFilter(loginRequest, loginResponse, loginChain);
+
+        verify(loginChain).doFilter(loginRequest, loginResponse);
+        assertEquals(200, loginResponse.getStatus());
+
+        MockHttpServletRequest protectedRequest = new MockHttpServletRequest("GET", "/api/v1/users/me");
+        protectedRequest.addHeader("Authorization", "Bearer invalid.expired.token");
+        MockHttpServletResponse protectedResponse = new MockHttpServletResponse();
+        FilterChain protectedChain = mock(FilterChain.class);
+
+        filter.doFilter(protectedRequest, protectedResponse, protectedChain);
+
+        assertEquals(401, protectedResponse.getStatus());
     }
 
     private String createToken(UUID userId, String jti, long tokenVersion) throws Exception {
