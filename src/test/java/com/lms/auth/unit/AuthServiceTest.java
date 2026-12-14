@@ -217,6 +217,36 @@ class AuthServiceTest {
     }
 
     @Test
+    @DisplayName("resendOtp - thành công gọi OtpService sau khi kiểm tra user và gửi Outbox Event")
+    void testResendOtpSuccess() {
+        String email = "student@example.com";
+        UUID userId = UUID.randomUUID();
+        User mockUser = User.builder().userId(userId).email(email).build();
+        when(userRepository.findByEmail(email)).thenReturn(Optional.of(mockUser));
+        when(otpService.createOtp(email, OtpService.OtpType.PASSWORD_RESET)).thenReturn("654321");
+
+        authService.resendOtp(email, OtpService.OtpType.PASSWORD_RESET);
+
+        verify(otpService).createOtp(email, OtpService.OtpType.PASSWORD_RESET);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> payloadCaptor = ArgumentCaptor.forClass(Map.class);
+        verify(outboxEventPublisher).enqueue(eq("User"), eq(userId), eq(EventType.OTP_SENT), isNull(), payloadCaptor.capture());
+        assertEquals(email, payloadCaptor.getValue().get("email"));
+        assertEquals("654321", payloadCaptor.getValue().get("otp"));
+        assertEquals("PASSWORD_RESET", payloadCaptor.getValue().get("otpType"));
+    }
+
+    @Test
+    @DisplayName("resendOtp - thất bại khi email không tồn tại và không tạo OTP trong Redis")
+    void testResendOtpUserNotFound() {
+        String email = "notfound@example.com";
+        when(userRepository.findByEmail(email)).thenReturn(Optional.empty());
+
+        assertThrows(IllegalArgumentException.class, () -> authService.resendOtp(email, OtpService.OtpType.PASSWORD_RESET));
+        verifyNoInteractions(otpService, outboxEventPublisher);
+    }
+
+    @Test
     @DisplayName("register - thành công trả về RegisterResponse với status PENDING_VERIFICATION")
     void testRegisterSuccess() {
         RegisterRequest request = RegisterRequest.builder()

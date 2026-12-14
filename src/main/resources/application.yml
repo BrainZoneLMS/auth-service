@@ -101,7 +101,7 @@ lms:
   rabbitmq:
     exchange: ${RABBITMQ_EXCHANGE:lms.events}
   outbox:
-    poll-interval-ms: ${LMS_OUTBOX_POLL_INTERVAL_MS:10000}
+    poll-interval-ms: ${LMS_OUTBOX_POLL_INTERVAL_MS:1500}
     initial-delay-ms: ${LMS_OUTBOX_INITIAL_DELAY_MS:10000}
     batch-size: ${LMS_OUTBOX_BATCH_SIZE:50}
     max-retries: ${LMS_OUTBOX_MAX_RETRIES:3}

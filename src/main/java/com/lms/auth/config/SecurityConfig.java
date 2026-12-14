@@ -1,8 +1,12 @@
 package com.lms.auth.config;
 
 import javax.crypto.spec.SecretKeySpec;
+import java.util.Set;
 import java.util.UUID;
 
+import com.lms.common.context.filter.GatewayIdentityFilter;
+import com.lms.common.context.jwt.JwtTokenDecoder;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -25,6 +29,8 @@ import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.SecurityFilterChain;
 
 import com.lms.auth.service.TokenBlacklistService;
@@ -50,6 +56,17 @@ import com.lms.auth.service.TokenBlacklistService;
 @EnableMethodSecurity
 public class SecurityConfig {
 
+    private static final Set<String> ANONYMOUS_AUTH_PATHS = Set.of(
+        "/api/v1/auth/login",
+        "/api/v1/auth/register",
+        "/api/v1/auth/refresh-token",
+        "/api/v1/auth/forgot-password",
+        "/api/v1/auth/resend-otp",
+        "/api/v1/auth/verify-otp",
+        "/api/v1/auth/password-reset/confirm",
+        "/api/v1/auth/reset-password"
+    );
+
     private final String[] PUBLIC_ENDPOINTS = {
         "/ping", "/api/v1/ping/**",
         "/actuator/**",
@@ -57,6 +74,21 @@ public class SecurityConfig {
         "/api/v1/auth/**", "/api/v1/admin/**", "/api/v1/me",
         "/api/internal/**", "/internal/**"
     };
+
+    private boolean isAnonymousAuthRequest(HttpServletRequest request) {
+        if (request == null || !HttpMethod.POST.matches(request.getMethod())) {
+            return false;
+        }
+        String uri = request.getRequestURI();
+        if (uri == null) {
+            return false;
+        }
+        String contextPath = request.getContextPath();
+        if (contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath)) {
+            uri = uri.substring(contextPath.length());
+        }
+        return ANONYMOUS_AUTH_PATHS.contains(uri);
+    }
 
     @Value("${lms.jwt.secret-key}")
     private String secretKey;
@@ -72,7 +104,8 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(
             HttpSecurity httpSecurity,
             JwtDecoder jwtDecoder,
-            JwtAuthenticationConverter jwtAuthenticationConverter) throws Exception {
+            JwtAuthenticationConverter jwtAuthenticationConverter,
+            BearerTokenResolver bearerTokenResolver) throws Exception {
         // Cho phép CORS
         httpSecurity.cors(Customizer.withDefaults());
 
@@ -91,16 +124,33 @@ public class SecurityConfig {
 
         // Đăng ký một Authentication Provider JWT
         httpSecurity.oauth2ResourceServer(oauth2 ->
-            oauth2.jwt(jwt -> jwt
-                .decoder(jwtDecoder)
-                .jwtAuthenticationConverter(jwtAuthenticationConverter)
-            )
+            oauth2.bearerTokenResolver(bearerTokenResolver)
+                .jwt(jwt -> jwt
+                    .decoder(jwtDecoder)
+                    .jwtAuthenticationConverter(jwtAuthenticationConverter)
+                )
         );
         
         // Bảo vệ chống CSRF trạng thái tắt (disable)
         httpSecurity.csrf(AbstractHttpConfigurer::disable);
 
         return httpSecurity.build();
+    }
+
+    @Bean
+    BearerTokenResolver bearerTokenResolver() {
+        DefaultBearerTokenResolver delegate = new DefaultBearerTokenResolver();
+        return request -> isAnonymousAuthRequest(request) ? null : delegate.resolve(request);
+    }
+
+    @Bean
+    GatewayIdentityFilter gatewayIdentityFilter(JwtTokenDecoder jwtTokenDecoder) {
+        return new GatewayIdentityFilter(jwtTokenDecoder) {
+            @Override
+            protected boolean shouldNotFilter(HttpServletRequest request) {
+                return isAnonymousAuthRequest(request);
+            }
+        };
     }
 
     @Bean
