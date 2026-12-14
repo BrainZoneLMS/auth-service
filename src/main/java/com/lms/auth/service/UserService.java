@@ -229,10 +229,29 @@ public class UserService {
         updateProfile(userId, fullName, avatar, bio);
     }
 
-    // 4. Thống kê người dùng cho Internal API (GET /internal/users/metrics)
+    // 4. Thống kê người dùng cho Internal API (GET /internal/users/metrics) & Admin Dashboard
     public UserMetricsResponse getUserMetrics() {
+        return getUserMetrics("24h");
+    }
+
+    public UserMetricsResponse getUserMetrics(String range) {
         Instant now = Instant.now();
-        Instant from = now.minus(24, ChronoUnit.HOURS);
+        Instant from;
+        String normalized = range == null ? "24h" : range.trim().toLowerCase();
+        switch (normalized) {
+            case "7d":
+                from = now.minus(7, ChronoUnit.DAYS);
+                break;
+            case "30d":
+                from = now.minus(30, ChronoUnit.DAYS);
+                break;
+            case "12m":
+                from = now.minus(365, ChronoUnit.DAYS);
+                break;
+            default:
+                from = now.minus(24, ChronoUnit.HOURS);
+                break;
+        }
 
         long total = userRepository.count();
         long active = userRepository.countByStatus(User.UserStatus.ACTIVE);
