@@ -362,10 +362,11 @@ public class AuthService {
         }
     }
 
+    @Transactional
     public void resendOtp(String email, OtpService.OtpType otpType) {
-        String otp = otpService.createOtp(email, otpType);
         User user = userRepository.findByEmail(email)
             .orElseThrow(() -> new IllegalArgumentException("Người dùng không tồn tại"));
+        String otp = otpService.createOtp(email, otpType);
         // Ghi Outbox Event
         recordSendOtpOutboxEvent(email, otp, otpType, user.getUserId());
     }
