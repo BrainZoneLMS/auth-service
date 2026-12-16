@@ -76,7 +76,7 @@ public class SecurityConfig {
     };
 
     private boolean isAnonymousAuthRequest(HttpServletRequest request) {
-        if (request == null || !HttpMethod.POST.matches(request.getMethod())) {
+        if (request == null) {
             return false;
         }
         String uri = request.getRequestURI();
@@ -86,6 +86,12 @@ public class SecurityConfig {
         String contextPath = request.getContextPath();
         if (contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath)) {
             uri = uri.substring(contextPath.length());
+        }
+        if (HttpMethod.GET.matches(request.getMethod()) && "/api/v1/auth/captcha".equals(uri)) {
+            return true;
+        }
+        if (!HttpMethod.POST.matches(request.getMethod())) {
+            return false;
         }
         return ANONYMOUS_AUTH_PATHS.contains(uri);
     }
@@ -118,6 +124,7 @@ public class SecurityConfig {
                     "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html",
                     "/internal/**", "/api/internal/**"
                 ).permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/auth/captcha").permitAll()
                 .requestMatchers(HttpMethod.POST, PUBLIC_ENDPOINTS).permitAll()
                 .anyRequest().authenticated()
         );

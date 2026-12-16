@@ -23,6 +23,7 @@ import com.lms.auth.dto.request.PasswordResetConfirmRequest;
 import com.lms.auth.dto.request.PasswordResetRequest;
 import com.lms.auth.dto.request.RefreshTokenRequest;
 import com.lms.auth.dto.request.RegisterRequest;
+import com.lms.auth.dto.response.CaptchaResponse;
 import com.lms.auth.dto.response.LoginResponse;
 import com.lms.auth.dto.response.MessageResponse;
 import com.lms.auth.dto.response.OtpVerifyResponse;
@@ -30,6 +31,7 @@ import com.lms.auth.dto.response.RegisterResponse;
 import com.lms.auth.dto.response.TokenResponse;
 import com.lms.auth.dto.response.UserResponse;
 import com.lms.auth.service.AuthService;
+import com.lms.auth.service.CaptchaService;
 import com.lms.auth.service.UserService;
 import com.lms.common.dto.api.ApiResponse;
 
@@ -46,6 +48,12 @@ public class AuthController {
 
     private final AuthService authService;
     private final UserService userService;
+    private final CaptchaService captchaService;
+
+    @GetMapping("/captcha")
+    public ApiResponse<CaptchaResponse> generateCaptcha() {
+        return ApiResponse.ok(captchaService.generateCaptcha());
+    }
 
     @PostMapping("/register")
     public ResponseEntity<ApiResponse<RegisterResponse>> register(@Valid @RequestBody RegisterRequest request) {

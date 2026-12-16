@@ -68,9 +68,13 @@ public class AuthService {
     private final AuditLogService auditLogService;
     private final OutboxEventPublisher outboxEventPublisher;
     private final OtpService otpService;
+    private final CaptchaService captchaService;
 
     @Transactional
     public RegisterResponse register(RegisterRequest request) {
+
+        // 0. Xác thực mã CAPTCHA (Redis one-time use) chống bot spam đăng ký
+        captchaService.verifyAndConsume(request.getCaptchaId(), request.getCaptchaAnswer());
 
         // 1. Kiểm tra email đã tồn tại chưa
         if (userRepository.existsByEmail(request.getEmail())) {
