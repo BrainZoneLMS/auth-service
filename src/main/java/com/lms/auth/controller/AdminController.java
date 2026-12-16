@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.lms.auth.dto.request.UpdateUserRolesRequest;
 import com.lms.auth.dto.request.UpdateUserStatusRequest;
+import com.lms.auth.dto.response.UserMetricsResponse;
 import com.lms.auth.dto.response.UserResponse;
 import com.lms.auth.entity.User;
 import com.lms.auth.service.AdminService;
@@ -38,6 +39,13 @@ import lombok.RequiredArgsConstructor;
 public class AdminController {
     private final AdminService adminService;
     private final UserService userService;
+
+    // 0. Số liệu thống kê người dùng cho Admin Dashboard (GET /api/v1/admin/users/metrics)
+    @GetMapping("/users/metrics")
+    public ApiResponse<UserMetricsResponse> getUserMetrics(
+            @RequestParam(defaultValue = "7d") String range) {
+        return ApiResponse.ok(userService.getUserMetrics(range));
+    }
 
     // 1. Load danh sách người dùng có phân trang và bộ lọc động (q, status, role)
     @GetMapping("/users")
