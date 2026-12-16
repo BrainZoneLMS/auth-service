@@ -23,6 +23,7 @@ import com.lms.auth.repository.UserProfileRepository;
 import com.lms.auth.repository.UserRepository;
 import com.lms.auth.service.AuthService;
 import com.lms.auth.service.AuditLogService;
+import com.lms.auth.service.CaptchaService;
 import com.lms.auth.service.OtpService;
 import com.lms.auth.service.OutboxEventPublisher;
 import com.lms.auth.service.TokenBlacklistService;
@@ -106,6 +107,9 @@ class AuthServiceTest {
 
     @Mock
     private OtpService otpService;
+
+    @Mock
+    private CaptchaService captchaService;
 
     @Mock
     private StringRedisTemplate redisTemplate;

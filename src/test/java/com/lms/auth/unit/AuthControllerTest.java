@@ -17,6 +17,7 @@ import com.lms.auth.dto.response.TokenResponse;
 import com.lms.auth.dto.response.UserResponse;
 import com.lms.auth.entity.User;
 import com.lms.auth.service.AuthService;
+import com.lms.auth.service.CaptchaService;
 import com.lms.auth.service.OtpService;
 import com.lms.auth.service.UserService;
 import com.lms.common.dto.api.ApiResponse;
@@ -48,6 +49,9 @@ class AuthControllerTest {
 
     @Mock
     private UserService userService;
+
+    @Mock
+    private CaptchaService captchaService;
 
     @InjectMocks
     private AuthController authController;
