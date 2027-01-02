@@ -9,6 +9,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -70,6 +71,21 @@ public class AuthExceptionHandler extends GlobalExceptionHandlerBase {
                 .timestamp(Instant.now())
                 .build();
         return ResponseEntity.badRequest().body(problem);
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<LmsProblemDetail> handleAccessDenied(
+            AccessDeniedException ex, HttpServletRequest request) {
+        LmsProblemDetail problem = LmsProblemDetail.builder()
+                .type(URI.create(ERROR_BASE_URI + "FORBIDDEN"))
+                .title("Không có quyền truy cập")
+                .status(HttpStatus.FORBIDDEN.value())
+                .detail("Bạn không có đủ quyền hạn để thực hiện thao tác này.")
+                .instance(request != null ? request.getRequestURI() : "")
+                .code(ErrorCode.INVALID_REQUEST)
+                .timestamp(Instant.now())
+                .build();
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(problem);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
